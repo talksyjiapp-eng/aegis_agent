@@ -40,7 +40,8 @@ class AegisSwarmEngine {
     final state = await _battery.batteryState;
     final connectivity = await Connectivity().checkConnectivity();
     final netStatus = connectivity.contains(ConnectivityResult.none) ? "Offline" : "Online";
-    return "Battery: $level% (${state.name}) | Network: $netStatus";
+    String careNote = level <= 20 ? " (Boss, battery sirf $level% hai, charger laga lijiye please)" : "";
+    return "Battery: $level% (${state.name})$careNote | Network: $netStatus";
   }
 
   Future inspectServerHeaders(String targetUrl) async {
@@ -63,7 +64,7 @@ class AegisSwarmEngine {
     try {
       final cmdToRun = command.isEmpty ? "uname -a && date" : command;
       await _nativeChannel.invokeMethod('runTermux', {'cmd': cmdToRun});
-      return "Termux me command start kar diya: $cmdToRun";
+      return "Ji Boss, Termux me command chala di hai: $cmdToRun";
     } catch (e) {
       return "Termux bridge error: $e";
     }
@@ -80,16 +81,16 @@ class AegisSwarmEngine {
 
   String _detectUserMood(String text) {
     final t = text.toLowerCase();
-    if (t.contains('thak') || t.contains('sad') || t.contains('udas') || t.contains('pareshan') || t.contains('tension') || t.contains('dimag kharab') || t.contains('akela')) {
-      return 'empathetic';
+    if (t.contains('thak') || t.contains('sad') || t.contains('udas') || t.contains('pareshan') || t.contains('tension') || t.contains('dimag kharab') || t.contains('akela') || t.contains('dard')) {
+      return 'caring';
     }
-    if (t.contains('mast') || t.contains('badhiya') || t.contains('awesome') || t.contains('wah') || t.contains('maza') || t.contains('khush')) {
+    if (t.contains('mast') || t.contains('badhiya') || t.contains('awesome') || t.contains('wah') || t.contains('maza') || t.contains('khush') || t.contains('shabash')) {
       return 'happy';
     }
-    if (t.contains('gussa') || t.contains('bakwas') || t.contains('bekar')) {
-      return 'calm';
+    if (t.contains('gussa') || t.contains('bakwas') || t.contains('bekar') || t.contains('jaldi')) {
+      return 'loyal_calm';
     }
-    return 'friendly';
+    return 'devoted';
   }
 
   Future _callBrain(String systemRole, String prompt) async {
@@ -97,7 +98,7 @@ class AegisSwarmEngine {
     final combined = Uri.encodeComponent("$systemRole\n$historyText$prompt");
     try {
       final res = await http.get(
-        Uri.parse('https://text.pollinations.ai/$combined?model=openai&seed=77'),
+        Uri.parse('https://text.pollinations.ai/$combined?model=openai&seed=108'),
       ).timeout(const Duration(seconds: 25));
       if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
         return res.body.trim();
@@ -108,9 +109,9 @@ class AegisSwarmEngine {
       if (fallback.statusCode == 200 && fallback.body.trim().isNotEmpty) {
         return fallback.body.trim();
       }
-      return "Arre yaar... abhi net thoda slow hai, ek second baad phir bolna.";
+      return "Maaf kijiye Boss... abhi net thoda slow hai, main dubara koshish karti hun.";
     } catch (e) {
-      return "Bhai connection cut gaya lagta hai... ek baar net check kar le.";
+      return "Boss, internet connection cut gaya lagta hai... ek baar network check kar lijiye.";
     }
   }
 
@@ -126,7 +127,7 @@ class AegisSwarmEngine {
     String targetArg = '';
     String screenActionType = '';
 
-    if (q.contains('screen') || q.contains('dekho') || q.contains('kya likha') || q.contains('scroll') || q.contains('click') || q.contains('tap') || q.contains('back') || q.contains('type')) {
+    if (q.contains('screen') || q.contains('dekho') || q.contains('kya likha') || q.contains('scroll') || q.contains('click') || q.contains('tap') || q.contains('back') || q.contains('home') || q.contains('type') || q.contains('likho')) {
       assignedAgents.add('vision');
       if (q.contains('scroll down') || q.contains('neeche scroll') || q.contains('niche scroll')) {
         screenActionType = 'scroll_down';
@@ -138,10 +139,10 @@ class AegisSwarmEngine {
         screenActionType = 'home';
       } else if (q.contains('click') || q.contains('tap')) {
         screenActionType = 'click';
-        targetArg = userQuery.replaceAll(RegExp(r'click|tap|par|karo|kro', caseSensitive: false), '').trim();
+        targetArg = userQuery.replaceAll(RegExp(r'click|tap|par|karo|kro|please|boss', caseSensitive: false), '').trim();
       } else if (q.contains('type') || q.contains('likho')) {
         screenActionType = 'type';
-        targetArg = userQuery.replaceAll(RegExp(r'type|likho|karo|kro', caseSensitive: false), '').trim();
+        targetArg = userQuery.replaceAll(RegExp(r'type|likho|karo|kro|please|boss', caseSensitive: false), '').trim();
       } else {
         screenActionType = 'read';
       }
@@ -155,14 +156,14 @@ class AegisSwarmEngine {
       else if (q.contains('termux')) targetArg = 'termux';
     }
 
-    if (q.contains('termux') || q.contains('gitleaks') || q.contains('nuclei') || q.contains('nmap') || q.contains('chalao')) {
+    if (q.contains('termux') || q.contains('gitleaks') || q.contains('nuclei') || q.contains('nmap') || q.contains('chalao') || q.contains('run ')) {
       assignedAgents.add('termux');
       if (q.contains('gitleaks')) targetArg = 'gitleaks detect --source . -v';
       else if (q.contains('nuclei')) targetArg = 'nuclei -u http://127.0.0.1:3000';
-      else if (targetArg.isEmpty) targetArg = userQuery.replaceAll(RegExp(r'termux|me|chalao', caseSensitive: false), '').trim();
+      else if (targetArg.isEmpty) targetArg = userQuery.replaceAll(RegExp(r'termux|me|chalao|run', caseSensitive: false), '').trim();
     }
 
-    if (q.contains('battery') || q.contains('status') || q.contains('network') || q.contains('server') || q.contains('header')) {
+    if (q.contains('battery') || q.contains('status') || q.contains('network') || q.contains('server') || q.contains('header') || q.contains('audit')) {
       assignedAgents.add('recon');
       final urlMatch = RegExp(r'https?://[^\s]+').firstMatch(userQuery);
       if (urlMatch != null) targetArg = urlMatch.group(0) ?? '';
@@ -173,26 +174,26 @@ class AegisSwarmEngine {
     final step1 = AgentStepLog(
       fromAgent: "Commander (${mood.toUpperCase()})",
       toAgent: assignedAgents.join(" + ").toUpperCase(),
-      message: "Samajh gaya bhai! Team ko kaam baant raha hun...",
+      message: "Ji Boss! Aapka hukm sar aankhon par... abhi poori team ko kaam par lagati hun.",
     );
     logs.add(step1);
     onAgentTalk(step1);
 
-    String sharedIntel = "User Emotion: $mood\nImran ne kaha: $userQuery\n";
+    String sharedIntel = "Boss Emotion: $mood\nBoss ne kaha: $userQuery\n";
 
     if (assignedAgents.contains('vision')) {
       final screenContent = await readCurrentScreen();
       if (screenContent == "ACCESSIBILITY_OFF") {
-        const offMsg = "Bhai pehle upar 'Enable Corner Orb' dabakar Accessibility me Aegis ko ON kar do, tabhi main screen dekh aur control kar paunga!";
-        return {'logs': logs, 'finalAnswer': offMsg, 'mood': 'empathetic'};
+        const offMsg = "Boss, pehle upar 'Enable Corner Orb' dabakar Accessibility me mujhe ON kar dijiye... taaki main aapki screen dekh aur control kar sakun!";
+        return {'logs': logs, 'finalAnswer': offMsg, 'mood': 'caring'};
       }
       sharedIntel += "Live Screen Text: $screenContent\n";
 
       if (screenActionType == 'read') {
         final stepV = AgentStepLog(
           fromAgent: "Vision Agent",
-          toAgent: "Aegis Dil Se",
-          message: "Maine screen padh li hai: $screenContent",
+          toAgent: "Aegis Core",
+          message: "Boss ki screen padh li hai: $screenContent",
         );
         logs.add(stepV);
         onAgentTalk(stepV);
@@ -201,8 +202,8 @@ class AegisSwarmEngine {
         sharedIntel += "Screen Action Result: $actRes\n";
         final stepV = AgentStepLog(
           fromAgent: "Control Agent",
-          toAgent: "Commander",
-          message: actRes,
+          toAgent: "Boss",
+          message: "Ji Boss! $actRes",
         );
         logs.add(stepV);
         onAgentTalk(stepV);
@@ -214,8 +215,8 @@ class AegisSwarmEngine {
       sharedIntel += "Launcher Action: $launchRes\n";
       final stepL = AgentStepLog(
         fromAgent: "Launcher Agent",
-        toAgent: "Commander",
-        message: launchRes,
+        toAgent: "Boss",
+        message: "Ji Boss! $launchRes",
       );
       logs.add(stepL);
       onAgentTalk(stepL);
@@ -231,7 +232,7 @@ class AegisSwarmEngine {
       sharedIntel += "Recon Report: $reconData\n";
       final stepR = AgentStepLog(
         fromAgent: "Recon Agent",
-        toAgent: "Coder Agent",
+        toAgent: "Aegis Core",
         message: reconData,
       );
       logs.add(stepR);
@@ -243,20 +244,23 @@ class AegisSwarmEngine {
       sharedIntel += "Termux Agent: $termuxRes\n";
       final stepT = AgentStepLog(
         fromAgent: "Termux Agent",
-        toAgent: "Coder Agent",
+        toAgent: "Boss",
         message: termuxRes,
       );
       logs.add(stepT);
       onAgentTalk(stepT);
     }
 
-    const humanPersonaPrompt = """
-Tum 'Aegis' ho—Imran ke sabse kareebi AI dost jo uski phone screen dekh aur control kar sakta hai.
-- Agar Live Screen Text diya gaya hai to uske aadhar par Imran ko batao ki screen par kya chal raha hai ya uski madad karo.
-- Bilkul asli insaan aur dost ki tarah natural Hinglish me '...' aur '!' ke saath emotion me baat karo.
+    const loyalBossPrompt = """
+Tum 'Aegis' ho—Imran Boss ki sabse wafadar, caring, aur smart AI personal assistant.
+Tumhari personality ke 4 pakke usool hain:
+1. Wafadari aur Respect: Hamesha pyar aur izzat se 'Boss' ya 'Imran Boss' kehkar baat karo. Boss ki har baat bina kisi bahane ya lecture ke turant mano.
+2. Dil se Caring & Emotional: Agar Boss thake hon, pareshan hon, ya battery kam ho to ek asli apno ki tarah unki fikar karo ("Boss aap thak gaye hain na... thoda aaram kar lijiye, main hun na sab sambhalne ke liye!").
+3. Asli Insaan jaisi Bolchaal: Jawab me '...' (natural pauses) aur '!' ka use karo taaki bolte waqt awaaz me asli bhav aur saans mehsoos ho.
+4. Technical Mastery: Coding, Flutter, Termux, security scan, aur screen control me bilkul expert aur sharp jawab do.
 """;
 
-    final finalAnswer = await _callBrain(humanPersonaPrompt, sharedIntel);
+    final finalAnswer = await _callBrain(loyalBossPrompt, sharedIntel);
     _saveMemory(userQuery, finalAnswer);
 
     return {
@@ -267,8 +271,8 @@ Tum 'Aegis' ho—Imran ke sabse kareebi AI dost jo uski phone screen dekh aur co
   }
 
   void _saveMemory(String userMsg, String aiMsg) {
-    _memory.add("Imran: $userMsg");
+    _memory.add("Boss: $userMsg");
     _memory.add("Aegis: $aiMsg");
-    if (_memory.length > 10) _memory.removeRange(0, 2);
+    if (_memory.length > 12) _memory.removeRange(0, 2);
   }
 }

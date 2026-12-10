@@ -109,7 +109,7 @@ class AegisAccessibilityService : AccessibilityService() {
         val sb = StringBuilder()
         traverseNodes(root, sb)
         val result = sb.toString().trim()
-        if (result.isNotEmpty() && !result.contains("AEGIS // VISION & SOUL AI")) {
+        if (result.isNotEmpty() && !result.contains("AEGIS // BOSS LOYAL AI")) {
             lastScreenText = if (result.length > 1500) result.substring(0, 1500) else result
         }
         return lastScreenText

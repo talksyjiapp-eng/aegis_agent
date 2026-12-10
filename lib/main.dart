@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -15,10 +17,10 @@ class AegisSwarmApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Aegis Vision & Soul AI',
+      title: 'Aegis Loyal Assistant',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF090D16),
+        scaffoldBackgroundColor: const Color(0xFF060913),
         colorScheme: const ColorScheme.dark(primary: Color(0xFF00F0FF), secondary: Color(0xFF8B5CF6)),
       ),
       home: const SwarmCommandCenter(),
@@ -32,21 +34,45 @@ class SwarmCommandCenter extends StatefulWidget {
   State createState() => _SwarmCommandCenterState();
 }
 
-class _SwarmCommandCenterState extends State {
+class _SwarmCommandCenterState extends State with TickerProviderStateMixin {
   final AegisSwarmEngine _swarm = AegisSwarmEngine();
   final TextEditingController _inputCtrl = TextEditingController();
   final SpeechToText _speech = SpeechToText();
   final FlutterTts _tts = FlutterTts();
   final List _feed = [];
+
   bool _isListening = false;
   bool _isBusy = false;
+  bool _isSpeaking = false;
+  bool _isBlinking = false;
   bool _voiceEnabled = true;
   bool _orbActive = false;
-  String _currentMood = "FRIENDLY";
+  String _currentMood = "DEVOTED";
+
+  late AnimationController _corePulseCtrl;
+  late AnimationController _voiceWaveCtrl;
+  Timer? _blinkTimer;
 
   @override
   void initState() {
     super.initState();
+    _corePulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 3),
+    )..repeat();
+
+    _voiceWaveCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 210),
+    )..repeat(reverse: true);
+
+    _blinkTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+      if (!mounted) return;
+      setState(() => _isBlinking = true);
+      await Future.delayed(const Duration(milliseconds: 140));
+      if (mounted) setState(() => _isBlinking = false);
+    });
+
     _initVoice();
     _checkOrb();
   }
@@ -74,32 +100,46 @@ class _SwarmCommandCenterState extends State {
     } catch (_) {}
   }
 
+  Color _getCoreColor() {
+    if (_isListening) return const Color(0xFFFF2A85);
+    if (_isBusy) return const Color(0xFFA855F7);
+    if (_currentMood == 'CARING') return const Color(0xFFF59E0B);
+    if (_currentMood == 'HAPPY') return const Color(0xFF10B981);
+    return const Color(0xFF00F0FF);
+  }
+
   Future _speakWithRealEmotion(String text, String mood) async {
     if (!_voiceEnabled) return;
+    if (mounted) setState(() => _isSpeaking = true);
+
     final sentences = text.split(RegExp(r'(?<=[.!?।])\s+'));
     for (final s in sentences) {
       final clean = s.trim();
       if (clean.isEmpty) continue;
-      if (mood == 'empathetic') {
-        await _tts.setPitch(0.86);
-        await _tts.setSpeechRate(0.42);
+      if (mood == 'caring') {
+        await _tts.setPitch(0.88);
+        await _tts.setSpeechRate(0.43);
       } else if (mood == 'happy') {
         await _tts.setPitch(1.16);
         await _tts.setSpeechRate(0.54);
-      } else if (mood == 'calm') {
-        await _tts.setPitch(0.92);
-        await _tts.setSpeechRate(0.45);
+      } else if (mood == 'loyal_calm') {
+        await _tts.setPitch(0.94);
+        await _tts.setSpeechRate(0.46);
       } else {
-        await _tts.setPitch(clean.endsWith('?') ? 1.10 : 1.02);
+        await _tts.setPitch(clean.endsWith('?') ? 1.12 : 1.04);
         await _tts.setSpeechRate(0.49);
       }
       await _tts.speak(clean);
-      await Future.delayed(const Duration(milliseconds: 180));
+      await Future.delayed(const Duration(milliseconds: 160));
     }
+
+    if (mounted) setState(() => _isSpeaking = false);
   }
 
   Future _listenVoice() async {
     await _tts.stop();
+    if (mounted) setState(() => _isSpeaking = false);
+
     if (_isListening) {
       await _speech.stop();
       setState(() => _isListening = false);
@@ -139,6 +179,7 @@ class _SwarmCommandCenterState extends State {
     await _tts.stop();
 
     setState(() {
+      _isSpeaking = false;
       _feed.add({'type': 'user', 'text': query});
       _isBusy = true;
     });
@@ -156,7 +197,7 @@ class _SwarmCommandCenterState extends State {
     });
 
     final finalReply = result['finalAnswer'].toString();
-    final detectedMood = result['mood']?.toString() ?? 'friendly';
+    final detectedMood = result['mood']?.toString() ?? 'devoted';
     if (!mounted) return;
     setState(() {
       _isBusy = false;
@@ -169,24 +210,179 @@ class _SwarmCommandCenterState extends State {
 
   @override
   void dispose() {
+    _blinkTimer?.cancel();
+    _corePulseCtrl.dispose();
+    _voiceWaveCtrl.dispose();
     _speech.stop();
     _tts.stop();
     _inputCtrl.dispose();
     super.dispose();
   }
 
+  Widget _buildHolographicAvatar() {
+    final coreColor = _getCoreColor();
+    final statusLabel = _isListening
+        ? "JI BOSS, SUN RAHI HUN..."
+        : _isBusy
+            ? "BOSS KA KAAM HO RAHA HAI..."
+            : _isSpeaking
+                ? "BOL RAHI HUN BOSS..."
+                : "READY FOR YOU, BOSS • $_currentMood";
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          colors: [
+            coreColor.withValues(alpha: 0.24),
+            const Color(0xFF060913),
+          ],
+          radius: 0.85,
+        ),
+        border: Border(
+          bottom: BorderSide(color: coreColor.withValues(alpha: 0.35), width: 1),
+        ),
+      ),
+      child: Column(
+        children: [
+          AnimatedBuilder(
+            animation: Listenable.merge([_corePulseCtrl, _voiceWaveCtrl]),
+            builder: (context, _) {
+              final angle = _corePulseCtrl.value * 2 * pi;
+              final speakAmp = _isSpeaking
+                  ? (0.7 + 0.5 * _voiceWaveCtrl.value)
+                  : (_isListening ? 0.9 : 0.35);
+
+              return SizedBox(
+                width: 118,
+                height: 118,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Transform.rotate(
+                      angle: angle,
+                      child: Container(
+                        width: 112,
+                        height: 112,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: coreColor.withValues(alpha: 0.5),
+                            width: 2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: coreColor.withValues(alpha: _isSpeaking ? 0.5 : 0.22),
+                              blurRadius: _isSpeaking ? 26 : 12,
+                              spreadRadius: _isSpeaking ? 4 : 1,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Transform.rotate(
+                      angle: -angle * 1.5,
+                      child: Container(
+                        width: 88,
+                        height: 88,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.28),
+                            width: 1.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: 68,
+                      height: 68,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xFF0B1222),
+                        border: Border.all(color: coreColor, width: 2.5),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 90),
+                                width: 11,
+                                height: _isBlinking ? 1.5 : (_isSpeaking ? 7 : 5),
+                                decoration: BoxDecoration(
+                                  color: coreColor,
+                                  borderRadius: BorderRadius.circular(4),
+                                  boxShadow: [BoxShadow(color: coreColor, blurRadius: 6)],
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 90),
+                                width: 11,
+                                height: _isBlinking ? 1.5 : (_isSpeaking ? 7 : 5),
+                                decoration: BoxDecoration(
+                                  color: coreColor,
+                                  borderRadius: BorderRadius.circular(4),
+                                  boxShadow: [BoxShadow(color: coreColor, blurRadius: 6)],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: List.generate(5, (idx) {
+                              final factor = (idx == 2)
+                                  ? 1.0
+                                  : (idx == 1 || idx == 3)
+                                      ? 0.7
+                                      : 0.4;
+                              final barHeight = 3.0 + (16.0 * speakAmp * factor * (idx.isEven ? _voiceWaveCtrl.value : (1 - _voiceWaveCtrl.value) + 0.3));
+                              return Container(
+                                margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                                width: 3.5,
+                                height: barHeight.clamp(3.0, 20.0),
+                                decoration: BoxDecoration(
+                                  color: coreColor,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              );
+                            }),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 6),
+          Text(
+            statusLabel,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1.3,
+              color: coreColor,
+              fontFamily: 'monospace',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: const Color(0xFF111827),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('AEGIS // VISION & SOUL AI', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF00F0FF))),
-            Text('Orb: ${_orbActive ? "ACTIVE" : "OFF"} • Mood: $_currentMood', style: const TextStyle(fontSize: 10, color: Colors.cyanAccent)),
-          ],
-        ),
+        backgroundColor: const Color(0xFF0B1120),
+        title: const Text('AEGIS // BOSS LOYAL AI', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF00F0FF))),
         actions: [
           IconButton(
             icon: Icon(Icons.accessibility_new, color: _orbActive ? Colors.greenAccent : Colors.orangeAccent),
@@ -199,7 +395,10 @@ class _SwarmCommandCenterState extends State {
           IconButton(
             icon: Icon(_voiceEnabled ? Icons.volume_up : Icons.volume_off, color: const Color(0xFF00F0FF)),
             onPressed: () {
-              if (_voiceEnabled) _tts.stop();
+              if (_voiceEnabled) {
+                _tts.stop();
+                setState(() => _isSpeaking = false);
+              }
               setState(() => _voiceEnabled = !_voiceEnabled);
             },
           ),
@@ -207,9 +406,10 @@ class _SwarmCommandCenterState extends State {
       ),
       body: Column(
         children: [
+          _buildHolographicAvatar(),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             child: Row(
               children: [
                 ActionChip(
@@ -223,12 +423,12 @@ class _SwarmCommandCenterState extends State {
                 const SizedBox(width: 8),
                 ActionChip(
                   label: const Text("Screen Dekho 👁️"),
-                  onPressed: () => _dispatchToSwarm("Meri screen par abhi kya dikh raha hai dekho aur samjhao"),
+                  onPressed: () => _dispatchToSwarm("Boss ki screen par abhi kya hai dekho"),
                 ),
                 const SizedBox(width: 8),
                 ActionChip(
-                  label: const Text("Open Insta"),
-                  onPressed: () => _dispatchToSwarm("Insta open kro"),
+                  label: const Text("System & Termux"),
+                  onPressed: () => _dispatchToSwarm("Phone status check karo aur Termux me gitleaks detect chalao"),
                 ),
               ],
             ),
@@ -253,7 +453,7 @@ class _SwarmCommandCenterState extends State {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.visibility, size: 15, color: Color(0xFFA78BFA)),
+                        const Icon(Icons.favorite, size: 15, color: Color(0xFFA78BFA)),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Column(
@@ -291,14 +491,9 @@ class _SwarmCommandCenterState extends State {
               },
             ),
           ),
-          if (_isBusy)
-            const Padding(
-              padding: EdgeInsets.all(6),
-              child: Text("Aegis screen aur dil se soch raha hai...", style: TextStyle(color: Color(0xFF00F0FF), fontSize: 12)),
-            ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            color: const Color(0xFF111827),
+            color: const Color(0xFF0B1120),
             child: Row(
               children: [
                 IconButton(
@@ -308,7 +503,7 @@ class _SwarmCommandCenterState extends State {
                 Expanded(
                   child: TextField(
                     controller: _inputCtrl,
-                    decoration: const InputDecoration(hintText: 'Bolein ya screen command dein...', border: InputBorder.none),
+                    decoration: const InputDecoration(hintText: 'Hukm dijiye Boss...', border: InputBorder.none),
                     onSubmitted: (_) => _dispatchToSwarm(),
                   ),
                 ),
