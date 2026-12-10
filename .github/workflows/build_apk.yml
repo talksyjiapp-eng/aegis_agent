@@ -35,12 +35,12 @@ jobs:
       - name: Build Release APK with Full Error Output
         run: |
           flutter pub get
+          set -o pipefail
           flutter build apk --release --split-per-abi 2>&1 | tee build.log
-          if [ ${PIPESTATUS[0]} -ne 0 ]; then
-            echo "::error::$(grep -E 'Error:|FAILURE:|e: file' build.log | head -n 5 | tr '
-' ' ')"
-            exit 1
-          fi
+      - name: Print Build Error Summary on Failure
+        if: failure()
+        run: |
+          grep -E "Error:|FAILURE:|e: file|Execution failed" build.log | tail -n 20 || tail -n 30 build.log
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
