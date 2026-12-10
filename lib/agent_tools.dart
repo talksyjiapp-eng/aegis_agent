@@ -51,9 +51,9 @@ class AegisSwarmEngine {
       final response = await http.get(uri).timeout(const Duration(seconds: 8));
       final headers = response.headers;
       final List missing = [];
-      if (!headers.containsKey('x-content-type-options')) missing.add('X-Content-Type-Options');
-      if (!headers.containsKey('x-frame-options')) missing.add('X-Frame-Options');
-      if (!headers.containsKey('strict-transport-security')) missing.add('HSTS');
+      if (!headers.containsKey('x-content-type-options')) { missing.add('X-Content-Type-Options'); }
+      if (!headers.containsKey('x-frame-options')) { missing.add('X-Frame-Options'); }
+      if (!headers.containsKey('strict-transport-security')) { missing.add('HSTS'); }
       return "URL: $uri | Status: ${response.statusCode} | Missing: ${missing.isEmpty ? 'None' : missing.join(', ')}";
     } catch (e) {
       return "Server unreachable: $e";
@@ -150,23 +150,23 @@ class AegisSwarmEngine {
 
     if (q.contains('open') || q.contains('khol') || q.contains('insta') || q.contains('whatsapp') || q.contains('youtube')) {
       assignedAgents.add('launcher');
-      if (q.contains('insta')) targetArg = 'instagram';
-      else if (q.contains('whatsapp')) targetArg = 'whatsapp';
-      else if (q.contains('youtube')) targetArg = 'youtube';
-      else if (q.contains('termux')) targetArg = 'termux';
+      if (q.contains('insta')) { targetArg = 'instagram'; }
+      else if (q.contains('whatsapp')) { targetArg = 'whatsapp'; }
+      else if (q.contains('youtube')) { targetArg = 'youtube'; }
+      else if (q.contains('termux')) { targetArg = 'termux'; }
     }
 
     if (q.contains('termux') || q.contains('gitleaks') || q.contains('nuclei') || q.contains('nmap') || q.contains('chalao') || q.contains('run ')) {
       assignedAgents.add('termux');
-      if (q.contains('gitleaks')) targetArg = 'gitleaks detect --source . -v';
-      else if (q.contains('nuclei')) targetArg = 'nuclei -u http://127.0.0.1:3000';
-      else if (targetArg.isEmpty) targetArg = userQuery.replaceAll(RegExp(r'termux|me|chalao|run', caseSensitive: false), '').trim();
+      if (q.contains('gitleaks')) { targetArg = 'gitleaks detect --source . -v'; }
+      else if (q.contains('nuclei')) { targetArg = 'nuclei -u http://127.0.0.1:3000'; }
+      else if (targetArg.isEmpty) { targetArg = userQuery.replaceAll(RegExp(r'termux|me|chalao|run', caseSensitive: false), '').trim(); }
     }
 
     if (q.contains('battery') || q.contains('status') || q.contains('network') || q.contains('server') || q.contains('header') || q.contains('audit')) {
       assignedAgents.add('recon');
       final urlMatch = RegExp(r'https?://[^\s]+').firstMatch(userQuery);
-      if (urlMatch != null) targetArg = urlMatch.group(0) ?? '';
+      if (urlMatch != null) { targetArg = urlMatch.group(0) ?? ''; }
     }
 
     assignedAgents.add('coder');
@@ -273,6 +273,6 @@ Tumhari personality ke 4 pakke usool hain:
   void _saveMemory(String userMsg, String aiMsg) {
     _memory.add("Boss: $userMsg");
     _memory.add("Aegis: $aiMsg");
-    if (_memory.length > 12) _memory.removeRange(0, 2);
+    if (_memory.length > 12) { _memory.removeRange(0, 2); }
   }
 }
