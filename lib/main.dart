@@ -29,15 +29,15 @@ class AegisSwarmApp extends StatelessWidget {
 class SwarmCommandCenter extends StatefulWidget {
   const SwarmCommandCenter({super.key});
   @override
-  State<SwarmCommandCenter> createState() => _SwarmCommandCenterState();
+  State createState() => _SwarmCommandCenterState();
 }
 
-class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
+class _SwarmCommandCenterState extends State {
   final AegisSwarmEngine _swarm = AegisSwarmEngine();
   final TextEditingController _inputCtrl = TextEditingController();
   final SpeechToText _speech = SpeechToText();
   final FlutterTts _tts = FlutterTts();
-  final List> _feed = [];
+  final List _feed = [];
   bool _isListening = false;
   bool _isBusy = false;
   bool _voiceEnabled = true;
@@ -48,14 +48,13 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
     _initVoice();
   }
 
-  Future<void> _initVoice() async {
+  Future _initVoice() async {
     await Permission.microphone.request();
     await _tts.setLanguage("hi-IN");
     await _tts.setSpeechRate(0.52);
   }
 
-  Future<void> _listenVoice() async {
-    // FIX: Android 15 Audio Focus lock bachane ke liye pehle TTS rokein
+  Future _listenVoice() async {
     await _tts.stop();
     if (_isListening) {
       await _speech.stop();
@@ -89,7 +88,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
     }
   }
 
-  Future<void> _dispatchToSwarm([String? voiceText]) async {
+  Future _dispatchToSwarm([String? voiceText]) async {
     final query = (voiceText ?? _inputCtrl.text).trim();
     if (query.isEmpty || _isBusy) return;
     _inputCtrl.clear();
@@ -112,7 +111,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
       });
     });
 
-    final finalReply = result['finalAnswer'] as String;
+    final finalReply = result['finalAnswer'].toString();
     if (!mounted) return;
     setState(() {
       _isBusy = false;
@@ -176,7 +175,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
               padding: const EdgeInsets.all(12),
               itemCount: _feed.length,
               itemBuilder: (context, i) {
-                final item = _feed[i];
+                final item = _feed[i] as Map;
                 final type = item['type'];
 
                 if (type == 'agent_talk') {
@@ -198,11 +197,11 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                "${item['from']} ➔ ${item['to']}",
+                                "${item['from']} -> ${item['to']}",
                                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFA78BFA), fontFamily: 'monospace'),
                               ),
                               const SizedBox(height: 2),
-                              Text(item['text'], style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                              Text(item['text'].toString(), style: const TextStyle(fontSize: 12, color: Colors.white70)),
                             ],
                           ),
                         ),
@@ -223,7 +222,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: isUser ? Colors.white24 : const Color(0xFF00F0FF).withValues(alpha: 0.5)),
                     ),
-                    child: Text(item['text'] ?? '', style: const TextStyle(fontSize: 15, height: 1.4)),
+                    child: Text(item['text']?.toString() ?? '', style: const TextStyle(fontSize: 15, height: 1.4)),
                   ),
                 );
               },

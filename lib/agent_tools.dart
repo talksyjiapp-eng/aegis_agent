@@ -15,7 +15,7 @@ class AegisSwarmEngine {
   final Battery _battery = Battery();
   static const MethodChannel _nativeChannel = MethodChannel('com.aegis.agent/tools');
 
-  Future<String> getSystemDiagnostics() async {
+  Future getSystemDiagnostics() async {
     final level = await _battery.batteryLevel;
     final state = await _battery.batteryState;
     final connectivity = await Connectivity().checkConnectivity();
@@ -23,13 +23,13 @@ class AegisSwarmEngine {
     return "Battery: $level% (${state.name}) | Network: $netStatus";
   }
 
-  Future<String> inspectServerHeaders(String targetUrl) async {
+  Future inspectServerHeaders(String targetUrl) async {
     try {
       final cleanUrl = targetUrl.isEmpty ? "http://127.0.0.1:3000" : targetUrl;
       final uri = Uri.parse(cleanUrl.startsWith('http') ? cleanUrl : 'https://$cleanUrl');
       final response = await http.get(uri).timeout(const Duration(seconds: 8));
       final headers = response.headers;
-      final List<String> missing = [];
+      final List missing = [];
       if (!headers.containsKey('x-content-type-options')) missing.add('X-Content-Type-Options');
       if (!headers.containsKey('x-frame-options')) missing.add('X-Frame-Options');
       if (!headers.containsKey('strict-transport-security')) missing.add('HSTS');
@@ -39,7 +39,7 @@ class AegisSwarmEngine {
     }
   }
 
-  Future<String> triggerTermuxCommand(String command) async {
+  Future triggerTermuxCommand(String command) async {
     try {
       final cmdToRun = command.isEmpty ? "uname -a && date" : command;
       await _nativeChannel.invokeMethod('runTermux', {'cmd': cmdToRun});
@@ -49,7 +49,7 @@ class AegisSwarmEngine {
     }
   }
 
-  Future<String> _callBrain(String systemRole, String prompt) async {
+  Future _callBrain(String systemRole, String prompt) async {
     try {
       final res = await http.post(
         Uri.parse('https://text.pollinations.ai/'),
@@ -69,11 +69,11 @@ class AegisSwarmEngine {
     }
   }
 
-  Future> runMultiAgentSwarm(
+  Future runMultiAgentSwarm(
     String userQuery,
     void Function(AgentStepLog step) onAgentTalk,
   ) async {
-    final List<AgentStepLog> logs = [];
+    final List logs = [];
     final connectivity = await Connectivity().checkConnectivity();
     if (connectivity.contains(ConnectivityResult.none)) {
       return {
@@ -97,19 +97,19 @@ Available agents:
 """;
 
     final planRaw = await _callBrain(commanderPrompt, userQuery);
-    List<String> assignedAgents = ['coder'];
+    List assignedAgents = ['coder'];
     String targetArg = '';
     String intentSummary = userQuery;
 
     final start = planRaw.indexOf('{');
     final end = planRaw.lastIndexOf('}');
-    if (start != -1 && end != -1 && end > start) {
+    if (start != -1 && end != -1 && end - start != 0) {
       try {
         final decoded = jsonDecode(planRaw.substring(start, end + 1));
         intentSummary = decoded['intent']?.toString() ?? userQuery;
         targetArg = decoded['target']?.toString() ?? '';
         if (decoded['agents'] is List) {
-          assignedAgents = List<String>.from(decoded['agents'].map((e) => e.toString()));
+          assignedAgents = List.from(decoded['agents'].map((e) => e.toString()));
         }
       } catch (_) {}
     }
