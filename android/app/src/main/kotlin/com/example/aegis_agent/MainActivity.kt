@@ -2,6 +2,7 @@ package com.example.aegis_agent
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -13,6 +14,42 @@ class MainActivity: FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "openAccessibilitySettings" -> {
+                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    result.success("Opened")
+                }
+                "isAccessibilityActive" -> {
+                    result.success(AegisAccessibilityService.instance != null)
+                }
+                "readScreen" -> {
+                    val service = AegisAccessibilityService.instance
+                    if (service != null) {
+                        result.success(service.captureCurrentScreen())
+                    } else {
+                        result.success("ACCESSIBILITY_OFF")
+                    }
+                }
+                "screenAction" -> {
+                    val action = call.argument<String>("action") ?: ""
+                    val value = call.argument<String>("value") ?: ""
+                    val service = AegisAccessibilityService.instance
+                    if (service == null) {
+                        result.success("Accessibility service band hai, pehle ON karein.")
+                    } else {
+                        val ok = when (action) {
+                            "scroll_down" -> service.performScroll(true)
+                            "scroll_up" -> service.performScroll(false)
+                            "back" -> service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                            "home" -> service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+                            "click" -> service.clickNodeByText(value)
+                            "type" -> service.typeTextInFocusedField(value)
+                            else -> false
+                        }
+                        result.success(if (ok) "Action poora hua: $action $value" else "Screen par '$value' nahi mila")
+                    }
+                }
                 "runTermux" -> {
                     val cmd = call.argument<String>("cmd") ?: ""
                     try {

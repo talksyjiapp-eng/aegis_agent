@@ -14,6 +14,26 @@ class AgentStepLog {
 class AegisSwarmEngine {
   final Battery _battery = Battery();
   static const MethodChannel _nativeChannel = MethodChannel('com.aegis.agent/tools');
+  final List _memory = [];
+
+  Future openAccessibilitySettings() async {
+    await _nativeChannel.invokeMethod('openAccessibilitySettings');
+  }
+
+  Future isAccessibilityActive() async {
+    final res = await _nativeChannel.invokeMethod('isAccessibilityActive');
+    return res == true;
+  }
+
+  Future readCurrentScreen() async {
+    final res = await _nativeChannel.invokeMethod('readScreen');
+    return res.toString();
+  }
+
+  Future performScreenAction(String action, {String value = ''}) async {
+    final res = await _nativeChannel.invokeMethod('screenAction', {'action': action, 'value': value});
+    return res.toString();
+  }
 
   Future getSystemDiagnostics() async {
     final level = await _battery.batteryLevel;
@@ -43,7 +63,7 @@ class AegisSwarmEngine {
     try {
       final cmdToRun = command.isEmpty ? "uname -a && date" : command;
       await _nativeChannel.invokeMethod('runTermux', {'cmd': cmdToRun});
-      return "Termux command bhej diya gaya: $cmdToRun";
+      return "Termux me command start kar diya: $cmdToRun";
     } catch (e) {
       return "Termux bridge error: $e";
     }
@@ -58,26 +78,39 @@ class AegisSwarmEngine {
     }
   }
 
-  // FIX: 402 Error se bachne ke liye Zero-Key GET Endpoint + Fallback
+  String _detectUserMood(String text) {
+    final t = text.toLowerCase();
+    if (t.contains('thak') || t.contains('sad') || t.contains('udas') || t.contains('pareshan') || t.contains('tension') || t.contains('dimag kharab') || t.contains('akela')) {
+      return 'empathetic';
+    }
+    if (t.contains('mast') || t.contains('badhiya') || t.contains('awesome') || t.contains('wah') || t.contains('maza') || t.contains('khush')) {
+      return 'happy';
+    }
+    if (t.contains('gussa') || t.contains('bakwas') || t.contains('bekar')) {
+      return 'calm';
+    }
+    return 'friendly';
+  }
+
   Future _callBrain(String systemRole, String prompt) async {
-    final combined = Uri.encodeComponent("$systemRole\nUser: $prompt");
+    final historyText = _memory.isEmpty ? "" : "Pichhli Baatein:\n${_memory.join('\n')}\n\n";
+    final combined = Uri.encodeComponent("$systemRole\n$historyText$prompt");
     try {
       final res = await http.get(
-        Uri.parse('https://text.pollinations.ai/$combined?model=openai&seed=42'),
+        Uri.parse('https://text.pollinations.ai/$combined?model=openai&seed=77'),
       ).timeout(const Duration(seconds: 25));
       if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
         return res.body.trim();
       }
-      // Fallback agar primary model busy ho
       final fallback = await http.get(
         Uri.parse('https://text.pollinations.ai/$combined?model=mistral'),
       ).timeout(const Duration(seconds: 20));
       if (fallback.statusCode == 200 && fallback.body.trim().isNotEmpty) {
         return fallback.body.trim();
       }
-      return "AI Gateway busy (${res.statusCode}). Thodi der baad try karein.";
+      return "Arre yaar... abhi net thoda slow hai, ek second baad phir bolna.";
     } catch (e) {
-      return "Network error: $e";
+      return "Bhai connection cut gaya lagta hai... ek baar net check kar le.";
     }
   }
 
@@ -87,73 +120,107 @@ class AegisSwarmEngine {
   ) async {
     final List logs = [];
     final q = userQuery.toLowerCase();
+    final mood = _detectUserMood(userQuery);
 
-    // Smart Hybrid Commander Routing (100% accurate bina API fail ke)
     final List assignedAgents = [];
     String targetArg = '';
+    String screenActionType = '';
 
-    // 1. App / URL Launcher check
-    if (q.contains('open') || q.contains('khol') || q.contains('insta') || q.contains('whatsapp') || q.contains('youtube') || q.contains('chrome')) {
-      assignedAgents.add('launcher');
-      if (q.contains('insta')) {
-        targetArg = 'instagram';
-      } else if (q.contains('whatsapp')) {
-        targetArg = 'whatsapp';
-      } else if (q.contains('youtube')) {
-        targetArg = 'youtube';
-      } else if (q.contains('termux')) {
-        targetArg = 'termux';
+    if (q.contains('screen') || q.contains('dekho') || q.contains('kya likha') || q.contains('scroll') || q.contains('click') || q.contains('tap') || q.contains('back') || q.contains('type')) {
+      assignedAgents.add('vision');
+      if (q.contains('scroll down') || q.contains('neeche scroll') || q.contains('niche scroll')) {
+        screenActionType = 'scroll_down';
+      } else if (q.contains('scroll up') || q.contains('upar scroll')) {
+        screenActionType = 'scroll_up';
+      } else if (q.contains('back')) {
+        screenActionType = 'back';
+      } else if (q.contains('home')) {
+        screenActionType = 'home';
+      } else if (q.contains('click') || q.contains('tap')) {
+        screenActionType = 'click';
+        targetArg = userQuery.replaceAll(RegExp(r'click|tap|par|karo|kro', caseSensitive: false), '').trim();
+      } else if (q.contains('type') || q.contains('likho')) {
+        screenActionType = 'type';
+        targetArg = userQuery.replaceAll(RegExp(r'type|likho|karo|kro', caseSensitive: false), '').trim();
       } else {
-        targetArg = userQuery;
+        screenActionType = 'read';
       }
     }
 
-    // 2. Termux Executor check
-    if (q.contains('termux') || q.contains('gitleaks') || q.contains('nuclei') || q.contains('nmap') || q.contains('chalao') || q.contains('run ')) {
+    if (q.contains('open') || q.contains('khol') || q.contains('insta') || q.contains('whatsapp') || q.contains('youtube')) {
+      assignedAgents.add('launcher');
+      if (q.contains('insta')) targetArg = 'instagram';
+      else if (q.contains('whatsapp')) targetArg = 'whatsapp';
+      else if (q.contains('youtube')) targetArg = 'youtube';
+      else if (q.contains('termux')) targetArg = 'termux';
+    }
+
+    if (q.contains('termux') || q.contains('gitleaks') || q.contains('nuclei') || q.contains('nmap') || q.contains('chalao')) {
       assignedAgents.add('termux');
-      if (q.contains('gitleaks')) {
-        targetArg = 'gitleaks detect --source . -v';
-      } else if (q.contains('nuclei')) {
-        targetArg = 'nuclei -u http://127.0.0.1:3000';
-      } else if (targetArg.isEmpty) {
-        targetArg = userQuery.replaceAll(RegExp(r'termux|me|chalao', caseSensitive: false), '').trim();
-      }
+      if (q.contains('gitleaks')) targetArg = 'gitleaks detect --source . -v';
+      else if (q.contains('nuclei')) targetArg = 'nuclei -u http://127.0.0.1:3000';
+      else if (targetArg.isEmpty) targetArg = userQuery.replaceAll(RegExp(r'termux|me|chalao', caseSensitive: false), '').trim();
     }
 
-    // 3. Recon Diagnostics check
-    if (q.contains('battery') || q.contains('status') || q.contains('network') || q.contains('server') || q.contains('header') || q.contains('http') || q.contains('audit')) {
+    if (q.contains('battery') || q.contains('status') || q.contains('network') || q.contains('server') || q.contains('header')) {
       assignedAgents.add('recon');
       final urlMatch = RegExp(r'https?://[^\s]+').firstMatch(userQuery);
       if (urlMatch != null) targetArg = urlMatch.group(0) ?? '';
     }
 
-    // 4. Hamesha Coder/Synthesizer ko jodein
     assignedAgents.add('coder');
 
     final step1 = AgentStepLog(
-      fromAgent: "Commander",
+      fromAgent: "Commander (${mood.toUpperCase()})",
       toAgent: assignedAgents.join(" + ").toUpperCase(),
-      message: "Task samajh liya: '$userQuery'. Team ko kaam baant raha hun...",
+      message: "Samajh gaya bhai! Team ko kaam baant raha hun...",
     );
     logs.add(step1);
     onAgentTalk(step1);
 
-    String sharedIntel = "User Request: $userQuery\n";
+    String sharedIntel = "User Emotion: $mood\nImran ne kaha: $userQuery\n";
 
-    // Execute Launcher Agent
+    if (assignedAgents.contains('vision')) {
+      final screenContent = await readCurrentScreen();
+      if (screenContent == "ACCESSIBILITY_OFF") {
+        const offMsg = "Bhai pehle upar 'Enable Corner Orb' dabakar Accessibility me Aegis ko ON kar do, tabhi main screen dekh aur control kar paunga!";
+        return {'logs': logs, 'finalAnswer': offMsg, 'mood': 'empathetic'};
+      }
+      sharedIntel += "Live Screen Text: $screenContent\n";
+
+      if (screenActionType == 'read') {
+        final stepV = AgentStepLog(
+          fromAgent: "Vision Agent",
+          toAgent: "Aegis Dil Se",
+          message: "Maine screen padh li hai: $screenContent",
+        );
+        logs.add(stepV);
+        onAgentTalk(stepV);
+      } else {
+        final actRes = await performScreenAction(screenActionType, value: targetArg);
+        sharedIntel += "Screen Action Result: $actRes\n";
+        final stepV = AgentStepLog(
+          fromAgent: "Control Agent",
+          toAgent: "Commander",
+          message: actRes,
+        );
+        logs.add(stepV);
+        onAgentTalk(stepV);
+      }
+    }
+
     if (assignedAgents.contains('launcher')) {
       final launchRes = await launchAppOrUrl(targetArg);
       sharedIntel += "Launcher Action: $launchRes\n";
       final stepL = AgentStepLog(
         fromAgent: "Launcher Agent",
-        toAgent: "Commander & User",
+        toAgent: "Commander",
         message: launchRes,
       );
       logs.add(stepL);
       onAgentTalk(stepL);
     }
 
-    // Execute Recon Agent
     if (assignedAgents.contains('recon')) {
       final diag = await getSystemDiagnostics();
       String serverReport = "";
@@ -164,48 +231,44 @@ class AegisSwarmEngine {
       sharedIntel += "Recon Report: $reconData\n";
       final stepR = AgentStepLog(
         fromAgent: "Recon Agent",
-        toAgent: "Commander & Coder",
-        message: "Scan poora hua: $reconData",
+        toAgent: "Coder Agent",
+        message: reconData,
       );
       logs.add(stepR);
       onAgentTalk(stepR);
     }
 
-    // Execute Termux Agent
     if (assignedAgents.contains('termux')) {
       final termuxRes = await triggerTermuxCommand(targetArg);
-      sharedIntel += "Termux Execution: $termuxRes\n";
+      sharedIntel += "Termux Agent: $termuxRes\n";
       final stepT = AgentStepLog(
         fromAgent: "Termux Agent",
-        toAgent: "Commander & Coder",
+        toAgent: "Coder Agent",
         message: termuxRes,
       );
       logs.add(stepT);
       onAgentTalk(stepT);
     }
 
-    // Agar sirf app kholna tha to bina AI delay ke turant jawab dein
-    if (assignedAgents.length == 2 && assignedAgents.contains('launcher')) {
-      return {
-        'logs': logs,
-        'finalAnswer': "Done! Maine $targetArg open karne ki command bhej di hai.",
-      };
-    }
+    const humanPersonaPrompt = """
+Tum 'Aegis' ho—Imran ke sabse kareebi AI dost jo uski phone screen dekh aur control kar sakta hai.
+- Agar Live Screen Text diya gaya hai to uske aadhar par Imran ko batao ki screen par kya chal raha hai ya uski madad karo.
+- Bilkul asli insaan aur dost ki tarah natural Hinglish me '...' aur '!' ke saath emotion me baat karo.
+""";
 
-    final step4 = AgentStepLog(
-      fromAgent: "Coder Agent",
-      toAgent: "User",
-      message: "Sabhi agents ki report mil gayi hai, final jawab taiyar kar raha hun...",
-    );
-    logs.add(step4);
-    onAgentTalk(step4);
-
-    const coderSystemPrompt = "Tum Aegis Coder Agent ho. Hinglish me short, clear aur practical jawab do.";
-    final finalAnswer = await _callBrain(coderSystemPrompt, sharedIntel);
+    final finalAnswer = await _callBrain(humanPersonaPrompt, sharedIntel);
+    _saveMemory(userQuery, finalAnswer);
 
     return {
       'logs': logs,
       'finalAnswer': finalAnswer,
+      'mood': mood,
     };
+  }
+
+  void _saveMemory(String userMsg, String aiMsg) {
+    _memory.add("Imran: $userMsg");
+    _memory.add("Aegis: $aiMsg");
+    if (_memory.length > 10) _memory.removeRange(0, 2);
   }
 }

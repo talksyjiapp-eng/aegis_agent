@@ -21,13 +21,32 @@ jobs:
         run: |
           flutter create . --org com.example --project-name aegis_agent
           rm -rf test
-      - name: Configure Android 15 Manifest (Cleartext, Mic, Termux)
+      - name: Configure Android 15 Manifest & Accessibility Service
         run: |
-          sed -i '/<application/i \    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>\n    <queries>\n        <package android:name="com.termux" />
-        <package android:name="com.instagram.android" />
-        <package android:name="com.whatsapp" />
-        <package android:name="com.google.android.youtube" />\n    </queries>' android/app/src/main/AndroidManifest.xml
-          sed -i 's/<application/<application android:usesCleartextTraffic="true"/g' android/app/src/main/AndroidManifest.xml
+          python3 -c '
+          p = "android/app/src/main/AndroidManifest.xml"
+          txt = open(p).read()
+          perms = """    <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
+              <queries>
+                  <package android:name="com.termux" />
+                  <package android:name="com.instagram.android" />
+                  <package android:name="com.whatsapp" />
+                  <package android:name="com.google.android.youtube" />
+              </queries>
+          """
+          srv = """        <service android:name=".AegisAccessibilityService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+                  <intent-filter>
+                      <action android:name="android.accessibilityservice.AccessibilityService" />
+                  </intent-filter>
+                  <meta-data android:name="android.accessibilityservice" android:resource="@xml/aegis_accessibility_config" />
+              </service>
+          """
+          txt = txt.replace("<application", perms + "<application android:usesCleartextTraffic=\"true\"")
+          txt = txt.replace("</application>", srv + "    </application>")
+          open(p, "w").write(txt)
+          '
       - name: Analyze & Build APK
         run: |
           flutter pub get

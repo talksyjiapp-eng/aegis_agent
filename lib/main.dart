@@ -15,7 +15,7 @@ class AegisSwarmApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Aegis Multi-Agent Swarm',
+      title: 'Aegis Vision & Soul AI',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF090D16),
@@ -41,17 +41,61 @@ class _SwarmCommandCenterState extends State {
   bool _isListening = false;
   bool _isBusy = false;
   bool _voiceEnabled = true;
+  bool _orbActive = false;
+  String _currentMood = "FRIENDLY";
 
   @override
   void initState() {
     super.initState();
     _initVoice();
+    _checkOrb();
+  }
+
+  Future _checkOrb() async {
+    final active = await _swarm.isAccessibilityActive();
+    if (mounted) setState(() => _orbActive = active);
   }
 
   Future _initVoice() async {
     await Permission.microphone.request();
     await _tts.setLanguage("hi-IN");
-    await _tts.setSpeechRate(0.52);
+    await _tts.awaitSpeakCompletion(true);
+    try {
+      final voices = await _tts.getVoices;
+      if (voices is List) {
+        for (final v in voices) {
+          final name = v.toString().toLowerCase();
+          if (name.contains('hi-in') && (name.contains('network') || name.contains('wavenet') || name.contains('neural'))) {
+            await _tts.setVoice({"name": v["name"], "locale": v["locale"]});
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future _speakWithRealEmotion(String text, String mood) async {
+    if (!_voiceEnabled) return;
+    final sentences = text.split(RegExp(r'(?<=[.!?।])\s+'));
+    for (final s in sentences) {
+      final clean = s.trim();
+      if (clean.isEmpty) continue;
+      if (mood == 'empathetic') {
+        await _tts.setPitch(0.86);
+        await _tts.setSpeechRate(0.42);
+      } else if (mood == 'happy') {
+        await _tts.setPitch(1.16);
+        await _tts.setSpeechRate(0.54);
+      } else if (mood == 'calm') {
+        await _tts.setPitch(0.92);
+        await _tts.setSpeechRate(0.45);
+      } else {
+        await _tts.setPitch(clean.endsWith('?') ? 1.10 : 1.02);
+        await _tts.setSpeechRate(0.49);
+      }
+      await _tts.speak(clean);
+      await Future.delayed(const Duration(milliseconds: 180));
+    }
   }
 
   Future _listenVoice() async {
@@ -112,13 +156,15 @@ class _SwarmCommandCenterState extends State {
     });
 
     final finalReply = result['finalAnswer'].toString();
+    final detectedMood = result['mood']?.toString() ?? 'friendly';
     if (!mounted) return;
     setState(() {
       _isBusy = false;
+      _currentMood = detectedMood.toUpperCase();
       _feed.add({'type': 'final', 'text': finalReply});
     });
 
-    if (_voiceEnabled) await _tts.speak(finalReply);
+    await _speakWithRealEmotion(finalReply, detectedMood);
   }
 
   @override
@@ -134,14 +180,22 @@ class _SwarmCommandCenterState extends State {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF111827),
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('AEGIS // 4-AGENT SWARM', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF00F0FF))),
-            Text('Commander • Recon • Termux • Coder', style: TextStyle(fontSize: 10, color: Colors.white60)),
+            const Text('AEGIS // VISION & SOUL AI', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF00F0FF))),
+            Text('Orb: ${_orbActive ? "ACTIVE" : "OFF"} • Mood: $_currentMood', style: const TextStyle(fontSize: 10, color: Colors.cyanAccent)),
           ],
         ),
         actions: [
+          IconButton(
+            icon: Icon(Icons.accessibility_new, color: _orbActive ? Colors.greenAccent : Colors.orangeAccent),
+            onPressed: () async {
+              await _swarm.openAccessibilitySettings();
+              await Future.delayed(const Duration(seconds: 2));
+              _checkOrb();
+            },
+          ),
           IconButton(
             icon: Icon(_voiceEnabled ? Icons.volume_up : Icons.volume_off, color: const Color(0xFF00F0FF)),
             onPressed: () {
@@ -159,13 +213,22 @@ class _SwarmCommandCenterState extends State {
             child: Row(
               children: [
                 ActionChip(
-                  label: const Text("Full System & Server Audit"),
-                  onPressed: () => _dispatchToSwarm("Phone status aur http://127.0.0.1:3000 check karke fix batao"),
+                  label: Text(_orbActive ? "Corner Orb ON ✅" : "Enable Corner Orb ⚡"),
+                  onPressed: () async {
+                    await _swarm.openAccessibilitySettings();
+                    await Future.delayed(const Duration(seconds: 2));
+                    _checkOrb();
+                  },
                 ),
                 const SizedBox(width: 8),
                 ActionChip(
-                  label: const Text("Termux + Code Team"),
-                  onPressed: () => _dispatchToSwarm("Termux me gitleaks detect chalao aur security tips do"),
+                  label: const Text("Screen Dekho 👁️"),
+                  onPressed: () => _dispatchToSwarm("Meri screen par abhi kya dikh raha hai dekho aur samjhao"),
+                ),
+                const SizedBox(width: 8),
+                ActionChip(
+                  label: const Text("Open Insta"),
+                  onPressed: () => _dispatchToSwarm("Insta open kro"),
                 ),
               ],
             ),
@@ -190,7 +253,7 @@ class _SwarmCommandCenterState extends State {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.sync_alt, size: 15, color: Color(0xFF8B5CF6)),
+                        const Icon(Icons.visibility, size: 15, color: Color(0xFFA78BFA)),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Column(
@@ -231,7 +294,7 @@ class _SwarmCommandCenterState extends State {
           if (_isBusy)
             const Padding(
               padding: EdgeInsets.all(6),
-              child: Text("Agents aapas me baat karke kaam poora kar rahe hain...", style: TextStyle(color: Color(0xFF00F0FF), fontSize: 12)),
+              child: Text("Aegis screen aur dil se soch raha hai...", style: TextStyle(color: Color(0xFF00F0FF), fontSize: 12)),
             ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -245,7 +308,7 @@ class _SwarmCommandCenterState extends State {
                 Expanded(
                   child: TextField(
                     controller: _inputCtrl,
-                    decoration: const InputDecoration(hintText: 'Team ko task dein...', border: InputBorder.none),
+                    decoration: const InputDecoration(hintText: 'Bolein ya screen command dein...', border: InputBorder.none),
                     onSubmitted: (_) => _dispatchToSwarm(),
                   ),
                 ),
