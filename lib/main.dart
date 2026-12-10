@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'agent_tools.dart';
 
 void main() {
@@ -17,7 +21,7 @@ class AegisSwarmApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Aegis Loyal Assistant',
+      title: 'Aegis Multi-Target AI',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF060913),
@@ -34,14 +38,19 @@ class SwarmCommandCenter extends StatefulWidget {
   State<SwarmCommandCenter> createState() => _SwarmCommandCenterState();
 }
 
-class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProviderStateMixin {
+class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProviderStateMixin, WidgetsBindingObserver {
   final AegisSwarmEngine _swarm = AegisSwarmEngine();
   final TextEditingController _inputCtrl = TextEditingController();
   final SpeechToText _speech = SpeechToText();
   final FlutterTts _tts = FlutterTts();
-  final List<Map<String, dynamic>> _feed = [];
+  final ImagePicker _picker = ImagePicker();
 
+  List<Map<String, dynamic>> _sessions = [];
+  int _activeIdx = 0;
+
+  String? _selectedImagePath;
   bool _isListening = false;
+  bool _liveMode = false;
   bool _isBusy = false;
   bool _isSpeaking = false;
   bool _isBlinking = false;
@@ -56,6 +65,8 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+
     _corePulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 3),
@@ -73,8 +84,83 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
       if (mounted) setState(() => _isBlinking = false);
     });
 
+    _loadSessions();
     _initVoice();
     _checkOrb();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      if (_isBusy) {
+        _swarm.setOrbState('WORKING');
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      _checkOrb();
+    }
+  }
+
+  Future<void> _loadSessions() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('aegis_chat_sessions');
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw) as List<dynamic>;
+        if (decoded.isNotEmpty) {
+          setState(() {
+            _sessions = decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+            _activeIdx = 0;
+          });
+          return;
+        }
+      } catch (_) {}
+    }
+    _createNewChat(save: false);
+  }
+
+  Future<void> _saveSessions() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('aegis_chat_sessions', jsonEncode(_sessions));
+  }
+
+  void _createNewChat({bool save = true}) {
+    final nextNum = _sessions.isEmpty
+        ? 1
+        : (_sessions.map((s) => (s['number'] as int? ?? 1)).reduce(max) + 1);
+    setState(() {
+      _sessions.insert(0, {
+        'number': nextNum,
+        'title': 'Target #$nextNum - Naya Kaam',
+        'messages': <Map<String, dynamic>>[],
+      });
+      _activeIdx = 0;
+      _selectedImagePath = null;
+    });
+    if (save) _saveSessions();
+  }
+
+  List<dynamic> get _currentFeed {
+    if (_sessions.isEmpty) return [];
+    return (_sessions[_activeIdx]['messages'] as List<dynamic>);
+  }
+
+  String get _currentChatTitle {
+    if (_sessions.isEmpty) return "Target #1";
+    return _sessions[_activeIdx]['title']?.toString() ?? "Target #1";
+  }
+
+  void _autoTitleChat(String firstTask) {
+    if (_sessions.isEmpty) return;
+    final num = _sessions[_activeIdx]['number'] ?? 1;
+    final shortTask = firstTask.length > 26 ? "${firstTask.substring(0, 26)}..." : firstTask;
+    _sessions[_activeIdx]['title'] = "Target #$num - $shortTask";
+  }
+
+  Future<void> _pickImage() async {
+    final XFile? file = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
+    if (file != null && mounted) {
+      setState(() => _selectedImagePath = file.path);
+    }
   }
 
   Future<void> _checkOrb() async {
@@ -101,18 +187,30 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
   }
 
   Color _getCoreColor() {
+    if (_liveMode) return const Color(0xFF10B981);
     if (_isListening) return const Color(0xFFFF2A85);
     if (_isBusy) return const Color(0xFFA855F7);
     if (_currentMood == 'CARING') return const Color(0xFFF59E0B);
-    if (_currentMood == 'HAPPY') return const Color(0xFF10B981);
     return const Color(0xFF00F0FF);
   }
 
-  Future<void> _speakWithRealEmotion(String text, String mood) async {
-    if (!_voiceEnabled) return;
-    if (mounted) setState(() => _isSpeaking = true);
+  String _cleanForSpeech(String raw) {
+    return raw
+        .replaceAll(RegExp(r'[*#_`~|<>{}\[\]()\\/]'), ' ')
+        .replaceAll(RegExp(r'[^\u0900-\u097Fa-zA-Z0-9\s.,!?-]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
 
-    final sentences = text.split(RegExp(r'(?<=[.!?।])\s+'));
+  Future<void> _speakWithRealEmotion(String text, String mood) async {
+    if (!_voiceEnabled || text.trim().isEmpty) return;
+    final spokenText = _cleanForSpeech(text);
+    if (spokenText.isEmpty) return;
+
+    if (mounted) setState(() => _isSpeaking = true);
+    await _swarm.setOrbState('SPEAKING');
+
+    final sentences = spokenText.split(RegExp(r'(?<=[.!?])\s+'));
     for (final s in sentences) {
       final clean = s.trim();
       if (clean.isEmpty) continue;
@@ -122,34 +220,40 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
       } else if (mood == 'happy') {
         await _tts.setPitch(1.16);
         await _tts.setSpeechRate(0.54);
-      } else if (mood == 'loyal_calm') {
-        await _tts.setPitch(0.94);
-        await _tts.setSpeechRate(0.46);
       } else {
         await _tts.setPitch(clean.endsWith('?') ? 1.12 : 1.04);
-        await _tts.setSpeechRate(0.49);
+        await _tts.setSpeechRate(0.50);
       }
       await _tts.speak(clean);
-      await Future.delayed(const Duration(milliseconds: 160));
+      await Future.delayed(const Duration(milliseconds: 140));
     }
 
     if (mounted) setState(() => _isSpeaking = false);
+    await _swarm.setOrbState(_liveMode ? 'LISTENING' : 'IDLE');
+
+    if (_liveMode && mounted && !_isBusy) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      _listenVoice();
+    }
   }
 
   Future<void> _listenVoice() async {
     await _tts.stop();
     if (mounted) setState(() => _isSpeaking = false);
 
-    if (_isListening) {
+    if (_isListening && !_liveMode) {
       await _speech.stop();
       setState(() => _isListening = false);
+      await _swarm.setOrbState('IDLE');
       return;
     }
     final status = await Permission.microphone.request();
     if (!status.isGranted) return;
 
     final available = await _speech.initialize(
-      onError: (_) => setState(() => _isListening = false),
+      onError: (_) {
+        if (mounted) setState(() => _isListening = false);
+      },
       onStatus: (s) {
         if (s == 'done' || s == 'notListening') {
           if (mounted) setState(() => _isListening = false);
@@ -159,6 +263,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
 
     if (available) {
       setState(() => _isListening = true);
+      await _swarm.setOrbState('LISTENING');
       await _speech.listen(
         listenOptions: SpeechListenOptions(localeId: "hi_IN"),
         onResult: (res) {
@@ -174,27 +279,50 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
 
   Future<void> _dispatchToSwarm([String? voiceText]) async {
     final query = (voiceText ?? _inputCtrl.text).trim();
-    if (query.isEmpty || _isBusy) return;
+    final imgPath = _selectedImagePath;
+    if ((query.isEmpty && imgPath == null) || _isBusy) return;
+
     _inputCtrl.clear();
     await _tts.stop();
 
+    if (_currentFeed.isEmpty) {
+      _autoTitleChat(query.isNotEmpty ? query : "Photo Analysis");
+    }
+
     setState(() {
       _isSpeaking = false;
-      _feed.add({'type': 'user', 'text': query});
+      _selectedImagePath = null;
+      _currentFeed.add({
+        'type': 'user',
+        'text': query.isEmpty ? "[Photo bheji hai]" : query,
+        'imagePath': imgPath,
+      });
       _isBusy = true;
     });
+    await _saveSessions();
 
-    final result = await _swarm.runMultiAgentSwarm(query, (AgentStepLog step) {
-      if (!mounted) return;
-      setState(() {
-        _feed.add({
-          'type': 'agent_talk',
-          'from': step.fromAgent,
-          'to': step.toAgent,
-          'text': step.message,
+    final result = await _swarm.runMultiAgentSwarm(
+      query,
+      (AgentStepLog step) {
+        if (!mounted) return;
+        setState(() {
+          _currentFeed.add({
+            'type': 'agent_talk',
+            'from': step.fromAgent,
+            'to': step.toAgent,
+            'text': step.message,
+          });
         });
-      });
-    });
+      },
+      imagePath: imgPath,
+      onLiveSpeak: (String liveMsg) async {
+        final cleanLive = _cleanForSpeech(liveMsg);
+        if (_voiceEnabled && cleanLive.isNotEmpty) {
+          await _tts.stop();
+          await _tts.speak(cleanLive);
+        }
+      },
+    );
 
     final finalReply = result['finalAnswer'].toString();
     final detectedMood = result['mood']?.toString() ?? 'devoted';
@@ -202,14 +330,16 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
     setState(() {
       _isBusy = false;
       _currentMood = detectedMood.toUpperCase();
-      _feed.add({'type': 'final', 'text': finalReply});
+      _currentFeed.add({'type': 'final', 'text': finalReply});
     });
+    await _saveSessions();
 
     await _speakWithRealEmotion(finalReply, detectedMood);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _blinkTimer?.cancel();
     _corePulseCtrl.dispose();
     _voiceWaveCtrl.dispose();
@@ -221,28 +351,25 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
 
   Widget _buildHolographicAvatar() {
     final coreColor = _getCoreColor();
-    final statusLabel = _isListening
-        ? "JI BOSS, SUN RAHI HUN..."
-        : _isBusy
-            ? "BOSS KA KAAM HO RAHA HAI..."
-            : _isSpeaking
-                ? "BOL RAHI HUN BOSS..."
-                : "READY FOR YOU, BOSS • $_currentMood";
+    final statusLabel = _isBusy
+        ? "WORKING IN BACKGROUND / LIVE..."
+        : _liveMode
+            ? "LIVE VISION & VOICE ON"
+            : _isListening
+                ? "JI BOSS, SUN RAHI HUN..."
+                : _isSpeaking
+                    ? "BOL RAHI HUN BOSS..."
+                    : _currentChatTitle.toUpperCase();
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 14),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
         gradient: RadialGradient(
-          colors: [
-            coreColor.withValues(alpha: 0.24),
-            const Color(0xFF060913),
-          ],
+          colors: [coreColor.withValues(alpha: 0.24), const Color(0xFF060913)],
           radius: 0.85,
         ),
-        border: Border(
-          bottom: BorderSide(color: coreColor.withValues(alpha: 0.35), width: 1),
-        ),
+        border: Border(bottom: BorderSide(color: coreColor.withValues(alpha: 0.35), width: 1)),
       ),
       child: Column(
         children: [
@@ -252,56 +379,32 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
               final angle = _corePulseCtrl.value * 2 * pi;
               final speakAmp = _isSpeaking
                   ? (0.7 + 0.5 * _voiceWaveCtrl.value)
-                  : (_isListening ? 0.9 : 0.35);
+                  : (_isListening || _liveMode ? 0.9 : 0.35);
 
               return SizedBox(
-                width: 118,
-                height: 118,
+                width: 96,
+                height: 96,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
                     Transform.rotate(
                       angle: angle,
                       child: Container(
-                        width: 112,
-                        height: 112,
+                        width: 92,
+                        height: 92,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: coreColor.withValues(alpha: 0.5),
-                            width: 2,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: coreColor.withValues(alpha: _isSpeaking ? 0.5 : 0.22),
-                              blurRadius: _isSpeaking ? 26 : 12,
-                              spreadRadius: _isSpeaking ? 4 : 1,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Transform.rotate(
-                      angle: -angle * 1.5,
-                      child: Container(
-                        width: 88,
-                        height: 88,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.28),
-                            width: 1.5,
-                          ),
+                          border: Border.all(color: coreColor.withValues(alpha: 0.55), width: 2),
                         ),
                       ),
                     ),
                     Container(
-                      width: 68,
-                      height: 68,
+                      width: 58,
+                      height: 58,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: const Color(0xFF0B1222),
-                        border: Border.all(color: coreColor, width: 2.5),
+                        border: Border.all(color: coreColor, width: 2.2),
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -311,45 +414,30 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                             children: [
                               AnimatedContainer(
                                 duration: const Duration(milliseconds: 90),
-                                width: 11,
-                                height: _isBlinking ? 1.5 : (_isSpeaking ? 7 : 5),
-                                decoration: BoxDecoration(
-                                  color: coreColor,
-                                  borderRadius: BorderRadius.circular(4),
-                                  boxShadow: [BoxShadow(color: coreColor, blurRadius: 6)],
-                                ),
+                                width: 9,
+                                height: _isBlinking ? 1.5 : (_isSpeaking ? 6 : 4.5),
+                                decoration: BoxDecoration(color: coreColor, borderRadius: BorderRadius.circular(4)),
                               ),
-                              const SizedBox(width: 14),
+                              const SizedBox(width: 12),
                               AnimatedContainer(
                                 duration: const Duration(milliseconds: 90),
-                                width: 11,
-                                height: _isBlinking ? 1.5 : (_isSpeaking ? 7 : 5),
-                                decoration: BoxDecoration(
-                                  color: coreColor,
-                                  borderRadius: BorderRadius.circular(4),
-                                  boxShadow: [BoxShadow(color: coreColor, blurRadius: 6)],
-                                ),
+                                width: 9,
+                                height: _isBlinking ? 1.5 : (_isSpeaking ? 6 : 4.5),
+                                decoration: BoxDecoration(color: coreColor, borderRadius: BorderRadius.circular(4)),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 8),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: List.generate(5, (idx) {
-                              final factor = (idx == 2)
-                                  ? 1.0
-                                  : (idx == 1 || idx == 3)
-                                      ? 0.7
-                                      : 0.4;
-                              final barHeight = 3.0 + (16.0 * speakAmp * factor * (idx.isEven ? _voiceWaveCtrl.value : (1 - _voiceWaveCtrl.value) + 0.3));
+                              final factor = (idx == 2) ? 1.0 : (idx == 1 || idx == 3) ? 0.7 : 0.4;
+                              final barHeight = 3.0 + (13.0 * speakAmp * factor * (idx.isEven ? _voiceWaveCtrl.value : (1 - _voiceWaveCtrl.value) + 0.3));
                               return Container(
-                                margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                                width: 3.5,
-                                height: barHeight.clamp(3.0, 20.0),
-                                decoration: BoxDecoration(
-                                  color: coreColor,
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
+                                margin: const EdgeInsets.symmetric(horizontal: 1.3),
+                                width: 3.0,
+                                height: barHeight.clamp(3.0, 16.0),
+                                decoration: BoxDecoration(color: coreColor, borderRadius: BorderRadius.circular(3)),
                               );
                             }),
                           ),
@@ -361,16 +449,10 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
               );
             },
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             statusLabel,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.3,
-              color: coreColor,
-              fontFamily: 'monospace',
-            ),
+            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, letterSpacing: 1.1, color: coreColor, fontFamily: 'monospace'),
           ),
         ],
       ),
@@ -380,10 +462,58 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      drawer: Drawer(
+        backgroundColor: const Color(0xFF0B1120),
+        child: SafeArea(
+          child: Column(
+            children: [
+              ListTile(
+                title: const Text("BOSS TARGET CHATS", style: TextStyle(color: Color(0xFF00F0FF), fontWeight: FontWeight.bold)),
+                trailing: IconButton(
+                  icon: const Icon(Icons.add_circle, color: Color(0xFF00F0FF)),
+                  onPressed: () {
+                    _createNewChat();
+                    Navigator.pop(context);
+                  },
+                ),
+              ),
+              const Divider(color: Colors.white12),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: _sessions.length,
+                  itemBuilder: (context, idx) {
+                    final s = _sessions[idx];
+                    final selected = idx == _activeIdx;
+                    return ListTile(
+                      selected: selected,
+                      selectedTileColor: const Color(0xFF1E293B),
+                      leading: CircleAvatar(
+                        radius: 14,
+                        backgroundColor: const Color(0xFF00F0FF).withValues(alpha: 0.2),
+                        child: Text("#${s['number']}", style: const TextStyle(fontSize: 11, color: Color(0xFF00F0FF))),
+                      ),
+                      title: Text(s['title']?.toString() ?? 'Target', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                      onTap: () {
+                        setState(() => _activeIdx = idx);
+                        Navigator.pop(context);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
       appBar: AppBar(
         backgroundColor: const Color(0xFF0B1120),
-        title: const Text('AEGIS // BOSS LOYAL AI', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF00F0FF))),
+        title: Text(_currentChatTitle, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: Color(0xFF00F0FF))),
         actions: [
+          IconButton(
+            tooltip: "New Target Chat",
+            icon: const Icon(Icons.add_comment_outlined, color: Color(0xFF00F0FF)),
+            onPressed: () => _createNewChat(),
+          ),
           IconButton(
             icon: Icon(Icons.accessibility_new, color: _orbActive ? Colors.greenAccent : Colors.orangeAccent),
             onPressed: () async {
@@ -413,7 +543,22 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
             child: Row(
               children: [
                 ActionChip(
-                  label: Text(_orbActive ? "Corner Orb ON ✅" : "Enable Corner Orb ⚡"),
+                  backgroundColor: _liveMode ? Colors.green.withValues(alpha: 0.3) : null,
+                  label: Text(_liveMode ? "Live Mode ON" : "Live Mode"),
+                  onPressed: () {
+                    setState(() => _liveMode = !_liveMode);
+                    if (_liveMode) {
+                      _listenVoice();
+                    } else {
+                      _speech.stop();
+                      setState(() => _isListening = false);
+                      _swarm.setOrbState('IDLE');
+                    }
+                  },
+                ),
+                const SizedBox(width: 8),
+                ActionChip(
+                  label: Text(_orbActive ? "Orb ON" : "Enable Orb"),
                   onPressed: () async {
                     await _swarm.openAccessibilitySettings();
                     await Future.delayed(const Duration(seconds: 2));
@@ -422,13 +567,8 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                 ),
                 const SizedBox(width: 8),
                 ActionChip(
-                  label: const Text("Screen Dekho 👁️"),
-                  onPressed: () => _dispatchToSwarm("Boss ki screen par abhi kya hai dekho"),
-                ),
-                const SizedBox(width: 8),
-                ActionChip(
-                  label: const Text("System & Termux"),
-                  onPressed: () => _dispatchToSwarm("Phone status check karo aur Termux me gitleaks detect chalao"),
+                  label: const Text("+ New Chat"),
+                  onPressed: () => _createNewChat(),
                 ),
               ],
             ),
@@ -436,9 +576,9 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
-              itemCount: _feed.length,
+              itemCount: _currentFeed.length,
               itemBuilder: (context, i) {
-                final item = _feed[i];
+                final item = _currentFeed[i] as Map;
                 final type = item['type'];
 
                 if (type == 'agent_talk') {
@@ -450,30 +590,21 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.45)),
                     ),
-                    child: Row(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.favorite, size: 15, color: Color(0xFFA78BFA)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                "${item['from']} -> ${item['to']}",
-                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFA78BFA), fontFamily: 'monospace'),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(item['text'].toString(), style: const TextStyle(fontSize: 12, color: Colors.white70)),
-                            ],
-                          ),
-                        ),
+                        Text("${item['from']} -> ${item['to']}", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFA78BFA), fontFamily: 'monospace')),
+                        const SizedBox(height: 2),
+                        SelectableText(item['text'].toString(), style: const TextStyle(fontSize: 12, color: Colors.white70)),
                       ],
                     ),
                   );
                 }
 
                 final isUser = type == 'user';
+                final msgText = item['text']?.toString() ?? '';
+                final imgPath = item['imagePath']?.toString();
+
                 return Align(
                   alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
                   child: Container(
@@ -485,17 +616,79 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: isUser ? Colors.white24 : const Color(0xFF00F0FF).withValues(alpha: 0.5)),
                     ),
-                    child: Text(item['text']?.toString() ?? '', style: const TextStyle(fontSize: 15, height: 1.4)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (imgPath != null && imgPath.isNotEmpty && File(imgPath).existsSync())
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.file(File(imgPath), height: 160, width: double.infinity, fit: BoxFit.cover),
+                            ),
+                          ),
+                        if (msgText.isNotEmpty)
+                          SelectableText(msgText, style: const TextStyle(fontSize: 15, height: 1.4)),
+                        if (!isUser && msgText.isNotEmpty)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: InkWell(
+                              onTap: () async {
+                                await _swarm.copyText(msgText);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text("Text Copy ho gaya Boss!"), duration: Duration(seconds: 1)),
+                                  );
+                                }
+                              },
+                              child: const Padding(
+                                padding: EdgeInsets.only(top: 6),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.copy, size: 14, color: Color(0xFF00F0FF)),
+                                    SizedBox(width: 4),
+                                    Text("Copy", style: TextStyle(fontSize: 11, color: Color(0xFF00F0FF))),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 );
               },
             ),
           ),
+          if (_selectedImagePath != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              color: const Color(0xFF111827),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: Image.file(File(_selectedImagePath!), width: 44, height: 44, fit: BoxFit.cover),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(child: Text("Image ready hai Boss, sawal likhein ya Send dabayein", style: TextStyle(fontSize: 12, color: Colors.cyanAccent))),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18, color: Colors.redAccent),
+                    onPressed: () => setState(() => _selectedImagePath = null),
+                  ),
+                ],
+              ),
+            ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             color: const Color(0xFF0B1120),
             child: Row(
               children: [
+                IconButton(
+                  icon: const Icon(Icons.image_outlined, color: Color(0xFF00F0FF)),
+                  onPressed: _pickImage,
+                ),
                 IconButton(
                   icon: Icon(_isListening ? Icons.mic : Icons.mic_none, color: _isListening ? Colors.redAccent : const Color(0xFF00F0FF)),
                   onPressed: _listenVoice,
@@ -503,7 +696,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                 Expanded(
                   child: TextField(
                     controller: _inputCtrl,
-                    decoration: const InputDecoration(hintText: 'Hukm dijiye Boss...', border: InputBorder.none),
+                    decoration: const InputDecoration(hintText: 'Target ya photo bhejein Boss...', border: InputBorder.none),
                     onSubmitted: (_) => _dispatchToSwarm(),
                   ),
                 ),

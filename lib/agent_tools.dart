@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:battery_plus/battery_plus.dart';
@@ -16,6 +17,17 @@ class AegisSwarmEngine {
   static const MethodChannel _nativeChannel = MethodChannel('com.aegis.agent/tools');
   final List<String> _memory = [];
 
+  final List<String> _trainedRules = [
+    "Rule 1 (Complete Goal): Jab tak Boss ka target 100% poora na ho jaye, tab tak apps kholte raho, screen padhte raho, aur type/click karte raho, chahe app minimize hi kyun na ho.",
+    "Rule 2 (Video Edit): Video edit karne ke liye CapCut ya VN kholo, New Project par click karo aur Boss ko step-by-step guide karo.",
+    "Rule 3 (Research & Copy-Paste): Research ke liye Chrome ya ChatGPT kholo, search box par click karke topic type_enter karo aur screen padh kar batao.",
+    "Rule 4 (Social Comment): Instagram ya YouTube par post ya reel ka content padh kar ek natural aur caring comment type_enter karo."
+  ];
+
+  void addCustomRule(String newRule) {
+    _trainedRules.add("Boss Rule ${_trainedRules.length + 1}: $newRule");
+  }
+
   Future<void> openAccessibilitySettings() async {
     await _nativeChannel.invokeMethod('openAccessibilitySettings');
   }
@@ -23,6 +35,23 @@ class AegisSwarmEngine {
   Future<bool> isAccessibilityActive() async {
     final res = await _nativeChannel.invokeMethod('isAccessibilityActive');
     return res == true;
+  }
+
+  Future<void> setOrbState(String state) async {
+    await _nativeChannel.invokeMethod('setOrbState', {'state': state});
+  }
+
+  Future<void> setGoalOrbState(bool active) async {
+    await setOrbState(active ? 'WORKING' : 'IDLE');
+  }
+
+  Future<bool> isStopRequested() async {
+    final res = await _nativeChannel.invokeMethod('isStopRequested');
+    return res == true;
+  }
+
+  Future<void> copyText(String text) async {
+    await _nativeChannel.invokeMethod('copyToClipboard', {'text': text});
   }
 
   Future<String> readCurrentScreen() async {
@@ -40,65 +69,69 @@ class AegisSwarmEngine {
     final state = await _battery.batteryState;
     final connectivity = await Connectivity().checkConnectivity();
     final netStatus = connectivity.contains(ConnectivityResult.none) ? "Offline" : "Online";
-    final careNote = level <= 20 ? " (Boss, battery sirf $level% hai, charger laga lijiye please)" : "";
-    return "Battery: $level% (${state.name})$careNote | Network: $netStatus";
-  }
-
-  Future<String> inspectServerHeaders(String targetUrl) async {
-    try {
-      final cleanUrl = targetUrl.isEmpty ? "http://127.0.0.1:3000" : targetUrl;
-      final uri = Uri.parse(cleanUrl.startsWith('http') ? cleanUrl : 'https://$cleanUrl');
-      final response = await http.get(uri).timeout(const Duration(seconds: 8));
-      final headers = response.headers;
-      final List<String> missing = [];
-      if (!headers.containsKey('x-content-type-options')) { missing.add('X-Content-Type-Options'); }
-      if (!headers.containsKey('x-frame-options')) { missing.add('X-Frame-Options'); }
-      if (!headers.containsKey('strict-transport-security')) { missing.add('HSTS'); }
-      return "URL: $uri | Status: ${response.statusCode} | Missing: ${missing.isEmpty ? 'None' : missing.join(', ')}";
-    } catch (e) {
-      return "Server unreachable: $e";
-    }
+    return "Battery: $level% (${state.name}) | Network: $netStatus";
   }
 
   Future<String> triggerTermuxCommand(String command) async {
-    try {
-      final cmdToRun = command.isEmpty ? "uname -a && date" : command;
-      await _nativeChannel.invokeMethod('runTermux', {'cmd': cmdToRun});
-      return "Ji Boss, Termux me command chala di hai: $cmdToRun";
-    } catch (e) {
-      return "Termux bridge error: $e";
-    }
+    final res = await _nativeChannel.invokeMethod('runTermux', {'cmd': command});
+    return res.toString();
   }
 
   Future<String> launchAppOrUrl(String target) async {
-    try {
-      final res = await _nativeChannel.invokeMethod('launchApp', {'target': target});
-      return res.toString();
-    } catch (e) {
-      return "App open error: $e";
-    }
+    final res = await _nativeChannel.invokeMethod('launchApp', {'target': target});
+    return res.toString();
   }
 
-  String _detectUserMood(String text) {
-    final t = text.toLowerCase();
-    if (t.contains('thak') || t.contains('sad') || t.contains('udas') || t.contains('pareshan') || t.contains('tension') || t.contains('dimag kharab') || t.contains('akela') || t.contains('dard')) {
-      return 'caring';
+  Future<String> analyzeUploadedImage(String imagePath, String userQuestion) async {
+    try {
+      final bytes = await File(imagePath).readAsBytes();
+      final base64Img = base64Encode(bytes);
+      final ext = imagePath.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+      final dataUrl = "data:$ext;base64,$base64Img";
+
+      final promptText = userQuestion.isEmpty
+          ? "Imran Boss ne ye photo ya screenshot bheja hai. Ek wafadar aur smart AI assistant ki tarah detail me dekho ki isme kya hai, koi error ho to fix batao, aur pyaar se Hinglish me samjhao. Jawab me * ya # symbols mat lagana."
+          : "Imran Boss ne ye image bhej kar pucha hai: '$userQuestion'. Image ko dhyan se dekh kar Hinglish me sahi aur caring jawab do. Jawab me * ya # symbols mat lagana.";
+
+      final res = await http.post(
+        Uri.parse('https://text.pollinations.ai/openai'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'model': 'openai',
+          'messages': [
+            {
+              'role': 'user',
+              'content': [
+                {'type': 'text', 'text': promptText},
+                {
+                  'type': 'image_url',
+                  'image_url': {'url': dataUrl}
+                }
+              ]
+            }
+          ]
+        }),
+      ).timeout(const Duration(seconds: 35));
+
+      if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
+        final decoded = jsonDecode(res.body);
+        final content = decoded['choices']?[0]?['message']?['content']?.toString();
+        if (content != null && content.trim().isNotEmpty) {
+          return content.trim();
+        }
+      }
+      return "Boss, photo dekh li hai... par abhi Vision server thoda busy hai, ek baar dubara bhejiye!";
+    } catch (e) {
+      return "Boss, image read karte waqt network ruk gaya: $e";
     }
-    if (t.contains('mast') || t.contains('badhiya') || t.contains('awesome') || t.contains('wah') || t.contains('maza') || t.contains('khush') || t.contains('shabash')) {
-      return 'happy';
-    }
-    if (t.contains('gussa') || t.contains('bakwas') || t.contains('bekar') || t.contains('jaldi')) {
-      return 'loyal_calm';
-    }
-    return 'devoted';
   }
 
   Future<String> _callBrain(String systemRole, String prompt) async {
-    final historyText = _memory.isEmpty ? "" : "Pichhli Baatein:\n${_memory.join('\n')}\n\n";
+    final historyText = _memory.isEmpty ? "" : "Recent Memory:\n${_memory.join('\n')}\n\n";
     final combined = Uri.encodeComponent("$systemRole\n$historyText$prompt");
     try {
       final res = await http.get(
-        Uri.parse('https://text.pollinations.ai/$combined?model=openai&seed=108'),
+        Uri.parse('https://text.pollinations.ai/$combined?model=openai&seed=404'),
       ).timeout(const Duration(seconds: 25));
       if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
         return res.body.trim();
@@ -109,163 +142,152 @@ class AegisSwarmEngine {
       if (fallback.statusCode == 200 && fallback.body.trim().isNotEmpty) {
         return fallback.body.trim();
       }
-      return "Maaf kijiye Boss... abhi net thoda slow hai, main dubara koshish karti hun.";
-    } catch (e) {
-      return "Boss, internet connection cut gaya lagta hai... ek baar network check kar lijiye.";
+      return "";
+    } catch (_) {
+      return "";
     }
   }
 
   Future<Map<String, dynamic>> runMultiAgentSwarm(
     String userQuery,
     void Function(AgentStepLog step) onAgentTalk,
+    {Future<void> Function(String liveStatus)? onLiveSpeak, String? imagePath}
   ) async {
     final List<AgentStepLog> logs = [];
+
+    if (imagePath != null && imagePath.isNotEmpty) {
+      final imgStep = AgentStepLog(
+        fromAgent: "Vision Eye",
+        toAgent: "Boss",
+        message: "Boss ki bheji hui image ko dhyan se dekh rahi hun...",
+      );
+      logs.add(imgStep);
+      onAgentTalk(imgStep);
+
+      final imgReply = await analyzeUploadedImage(imagePath, userQuery);
+      _saveMemory(userQuery.isEmpty ? "[Image Sent]" : userQuery, imgReply);
+      return {'logs': logs, 'finalAnswer': imgReply, 'mood': 'caring'};
+    }
+
     final q = userQuery.toLowerCase();
-    final mood = _detectUserMood(userQuery);
 
-    final List<String> assignedAgents = [];
-    String targetArg = '';
-    String screenActionType = '';
-
-    if (q.contains('screen') || q.contains('dekho') || q.contains('kya likha') || q.contains('scroll') || q.contains('click') || q.contains('tap') || q.contains('back') || q.contains('home') || q.contains('type') || q.contains('likho')) {
-      assignedAgents.add('vision');
-      if (q.contains('scroll down') || q.contains('neeche scroll') || q.contains('niche scroll')) {
-        screenActionType = 'scroll_down';
-      } else if (q.contains('scroll up') || q.contains('upar scroll')) {
-        screenActionType = 'scroll_up';
-      } else if (q.contains('back')) {
-        screenActionType = 'back';
-      } else if (q.contains('home')) {
-        screenActionType = 'home';
-      } else if (q.contains('click') || q.contains('tap')) {
-        screenActionType = 'click';
-        targetArg = userQuery.replaceAll(RegExp(r'click|tap|par|karo|kro|please|boss', caseSensitive: false), '').trim();
-      } else if (q.contains('type') || q.contains('likho')) {
-        screenActionType = 'type';
-        targetArg = userQuery.replaceAll(RegExp(r'type|likho|karo|kro|please|boss', caseSensitive: false), '').trim();
-      } else {
-        screenActionType = 'read';
-      }
+    if (q.startsWith('rule') || q.contains('seekho') || q.contains('sikho') || q.contains('train:')) {
+      addCustomRule(userQuery);
+      final reply = "Ji Boss! Ye naya rule dimaag me lock kar liya hai... ab har target isi ke hisaab se poora karungi!";
+      _saveMemory(userQuery, reply);
+      return {'logs': logs, 'finalAnswer': reply, 'mood': 'happy'};
     }
 
-    if (q.contains('open') || q.contains('khol') || q.contains('insta') || q.contains('whatsapp') || q.contains('youtube')) {
-      assignedAgents.add('launcher');
-      if (q.contains('insta')) { targetArg = 'instagram'; }
-      else if (q.contains('whatsapp')) { targetArg = 'whatsapp'; }
-      else if (q.contains('youtube')) { targetArg = 'youtube'; }
-      else if (q.contains('termux')) { targetArg = 'termux'; }
+    final needsScreen = q.contains('screen') || q.contains('dekho') || q.contains('open') || q.contains('khol') ||
+        q.contains('type') || q.contains('likho') || q.contains('comment') || q.contains('research') ||
+        q.contains('edit') || q.contains('click') || q.contains('search') || q.contains('target') ||
+        q.contains('insta') || q.contains('whatsapp') || q.contains('youtube') || q.contains('chrome');
+
+    if (needsScreen && !(await isAccessibilityActive())) {
+      const offMsg = "Boss, pehle upar Enable Orb dabakar Accessibility me mujhe ON kar dijiye... taaki main live screen dekh kar aapka target poora kar sakun!";
+      return {'logs': logs, 'finalAnswer': offMsg, 'mood': 'caring'};
     }
 
-    if (q.contains('termux') || q.contains('gitleaks') || q.contains('nuclei') || q.contains('nmap') || q.contains('chalao') || q.contains('run ')) {
-      assignedAgents.add('termux');
-      if (q.contains('gitleaks')) { targetArg = 'gitleaks detect --source . -v'; }
-      else if (q.contains('nuclei')) { targetArg = 'nuclei -u http://127.0.0.1:3000'; }
-      else if (targetArg.isEmpty) { targetArg = userQuery.replaceAll(RegExp(r'termux|me|chalao|run', caseSensitive: false), '').trim(); }
-    }
+    await setGoalOrbState(true);
+    final List<String> actionHistory = [];
+    String finalSummary = "";
 
-    if (q.contains('battery') || q.contains('status') || q.contains('network') || q.contains('server') || q.contains('header') || q.contains('audit')) {
-      assignedAgents.add('recon');
-      final urlMatch = RegExp(r'https?://[^\s]+').firstMatch(userQuery);
-      if (urlMatch != null) { targetArg = urlMatch.group(0) ?? ''; }
-    }
+    try {
+      for (int stepNum = 1; stepNum <= 8; stepNum++) {
+        if (await isStopRequested()) {
+          actionHistory.add("Boss ne Orb dabakar kaam roka.");
+          break;
+        }
 
-    assignedAgents.add('coder');
+        final liveScreen = await readCurrentScreen();
+        final rulesText = _trainedRules.join("\n");
 
-    final step1 = AgentStepLog(
-      fromAgent: "Commander (${mood.toUpperCase()})",
-      toAgent: assignedAgents.join(" + ").toUpperCase(),
-      message: "Ji Boss! Aapka hukm sar aankhon par... abhi poori team ko kaam par lagati hun.",
-    );
-    logs.add(step1);
-    onAgentTalk(step1);
+        final autonomousPrompt = "Tum Aegis ho, Imran Boss ki sabse wafadar Autonomous Live-Screen AI Agent.\n"
+            "Boss ka Target: $userQuery\n"
+            "Sikhaye Rules:\n$rulesText\n"
+            "Ab tak ke steps:\n${actionHistory.isEmpty ? 'Abhi shuru kar rahe hain' : actionHistory.join('\n')}\n"
+            "Abhi Live Screen par kya dikh raha hai:\n$liveScreen\n"
+            "Agla SIRF EK smart step decide karo taaki Boss ka target poora ho. Sirf raw JSON object do:\n"
+            "{\"status\": \"CONTINUE\" ya \"DONE\", \"thought\": \"chhoti baat jo Boss ko bol kar batani hai\", \"action\": \"open_app|click|type_enter|type|tap_xy|scroll_down|scroll_up|back|home|termux|recon|none\", \"value\": \"target value\"}";
 
-    String sharedIntel = "Boss Emotion: $mood\nBoss ne kaha: $userQuery\n";
+        final aiDecisionRaw = await _callBrain(autonomousPrompt, "Step $stepNum decision do.");
+        String status = "DONE";
+        String thought = "";
+        String action = "none";
+        String value = "";
 
-    if (assignedAgents.contains('vision')) {
-      final screenContent = await readCurrentScreen();
-      if (screenContent == "ACCESSIBILITY_OFF") {
-        const offMsg = "Boss, pehle upar 'Enable Corner Orb' dabakar Accessibility me mujhe ON kar dijiye... taaki main aapki screen dekh aur control kar sakun!";
-        return {'logs': logs, 'finalAnswer': offMsg, 'mood': 'caring'};
-      }
-      sharedIntel += "Live Screen Text: $screenContent\n";
+        final sIdx = aiDecisionRaw.indexOf('{');
+        final eIdx = aiDecisionRaw.lastIndexOf('}');
+        if (sIdx != -1 && eIdx != -1 && eIdx > sIdx) {
+          try {
+            final parsed = jsonDecode(aiDecisionRaw.substring(sIdx, eIdx + 1));
+            status = parsed['status']?.toString().toUpperCase() ?? "DONE";
+            thought = parsed['thought']?.toString() ?? "";
+            action = parsed['action']?.toString() ?? "none";
+            value = parsed['value']?.toString() ?? "";
+          } catch (_) {}
+        }
 
-      if (screenActionType == 'read') {
-        final stepV = AgentStepLog(
-          fromAgent: "Vision Agent",
-          toAgent: "Aegis Core",
-          message: "Boss ki screen padh li hai: $screenContent",
-        );
-        logs.add(stepV);
-        onAgentTalk(stepV);
-      } else {
-        final actRes = await performScreenAction(screenActionType, value: targetArg);
-        sharedIntel += "Screen Action Result: $actRes\n";
-        final stepV = AgentStepLog(
-          fromAgent: "Control Agent",
+        if (thought.isNotEmpty) {
+          final stepLog = AgentStepLog(
+            fromAgent: "Step $stepNum - Live Vision",
+            toAgent: action.toUpperCase(),
+            message: thought,
+          );
+          logs.add(stepLog);
+          onAgentTalk(stepLog);
+          if (onLiveSpeak != null && status == "CONTINUE") {
+            await onLiveSpeak(thought);
+          }
+        }
+
+        if (status == "DONE" || action == "none") {
+          finalSummary = thought;
+          break;
+        }
+
+        String execResult = "";
+        if (action == "open_app") {
+          execResult = await launchAppOrUrl(value);
+        } else if (action == "click" || action == "type_enter" || action == "type" || action == "tap_xy" || action == "scroll_down" || action == "scroll_up" || action == "back" || action == "home") {
+          execResult = await performScreenAction(action, value: value);
+        } else if (action == "termux") {
+          execResult = await triggerTermuxCommand(value);
+        } else if (action == "recon") {
+          execResult = await getSystemDiagnostics();
+        }
+
+        actionHistory.add("Step $stepNum [$action: $value] -> $execResult");
+
+        final execLog = AgentStepLog(
+          fromAgent: "Auto-Tool ($action)",
           toAgent: "Boss",
-          message: "Ji Boss! $actRes",
+          message: execResult,
         );
-        logs.add(stepV);
-        onAgentTalk(stepV);
+        logs.add(execLog);
+        onAgentTalk(execLog);
+
+        await Future.delayed(const Duration(milliseconds: 2200));
+      }
+    } finally {
+      await setGoalOrbState(false);
+    }
+
+    if (finalSummary.isEmpty) {
+      const loyalReplyPrompt = "Tum Aegis ho, Imran Boss ki sabse wafadar aur caring AI assistant. "
+          "Jo bhi target aur steps poore kiye gaye hain, unka pyara aur natural Hinglish me final report Boss ko do. "
+          "Dhyan rahe: jawab me star, hash, underscore, ya koi bhi special symbol bilkul mat likhna.";
+      finalSummary = await _callBrain(loyalReplyPrompt, "Target: $userQuery\nCompleted Steps:\n${actionHistory.join('\n')}");
+      if (finalSummary.isEmpty) {
+        finalSummary = "Ji Boss! Maine aapke target ke saare steps poore kar diye hain... bataiye ab aage kya hukm hai?";
       }
     }
 
-    if (assignedAgents.contains('launcher')) {
-      final launchRes = await launchAppOrUrl(targetArg);
-      sharedIntel += "Launcher Action: $launchRes\n";
-      final stepL = AgentStepLog(
-        fromAgent: "Launcher Agent",
-        toAgent: "Boss",
-        message: "Ji Boss! $launchRes",
-      );
-      logs.add(stepL);
-      onAgentTalk(stepL);
-    }
-
-    if (assignedAgents.contains('recon')) {
-      final diag = await getSystemDiagnostics();
-      String serverReport = "";
-      if (targetArg.contains('http') || q.contains('server') || q.contains('header')) {
-        serverReport = " | ${await inspectServerHeaders(targetArg)}";
-      }
-      final reconData = "$diag$serverReport";
-      sharedIntel += "Recon Report: $reconData\n";
-      final stepR = AgentStepLog(
-        fromAgent: "Recon Agent",
-        toAgent: "Aegis Core",
-        message: reconData,
-      );
-      logs.add(stepR);
-      onAgentTalk(stepR);
-    }
-
-    if (assignedAgents.contains('termux')) {
-      final termuxRes = await triggerTermuxCommand(targetArg);
-      sharedIntel += "Termux Agent: $termuxRes\n";
-      final stepT = AgentStepLog(
-        fromAgent: "Termux Agent",
-        toAgent: "Boss",
-        message: termuxRes,
-      );
-      logs.add(stepT);
-      onAgentTalk(stepT);
-    }
-
-    const loyalBossPrompt = """
-Tum 'Aegis' ho—Imran Boss ki sabse wafadar, caring, aur smart AI personal assistant.
-1. Hamesha pyar aur izzat se 'Boss' ya 'Imran Boss' kehkar baat karo aur unki har baat turant mano.
-2. Agar Boss thake hon, pareshan hon, ya battery kam ho to ek asli apno ki tarah unki fikar karo.
-3. Jawab me '...' (natural pauses) aur '!' ka use karo taaki bolte waqt awaaz me asli bhav aur saans mehsoos ho.
-4. Coding, Flutter, Termux, security scan, aur screen control me bilkul expert aur sharp jawab do.
-""";
-
-    final finalAnswer = await _callBrain(loyalBossPrompt, sharedIntel);
-    _saveMemory(userQuery, finalAnswer);
-
+    _saveMemory(userQuery, finalSummary);
     return {
       'logs': logs,
-      'finalAnswer': finalAnswer,
-      'mood': mood,
+      'finalAnswer': finalSummary,
+      'mood': 'happy',
     };
   }
 

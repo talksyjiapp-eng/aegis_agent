@@ -1,19 +1,28 @@
 package com.example.aegis_agent
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.app.NotificationCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
     private val CHANNEL = "com.aegis.agent/tools"
+    private val NOTIF_CHANNEL = "aegis_background_channel"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        createNotificationChannel()
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "openAccessibilitySettings" -> {
@@ -25,18 +34,30 @@ class MainActivity: FlutterActivity() {
                 "isAccessibilityActive" -> {
                     result.success(AegisAccessibilityService.instance != null)
                 }
-                "setGoalActive" -> {
-                    val active = call.argument<Boolean>("active") ?: false
-                    AegisAccessibilityService.stopRequested = false
-                    AegisAccessibilityService.instance?.updateOrbState(active)
+                "setOrbState" -> {
+                    val st = call.argument<String>("state") ?: "IDLE"
+                    if (st == "WORKING") {
+                        AegisAccessibilityService.stopRequested = false
+                        showPersistentNotification("Aegis Active in Background", "Boss ka target poora kar rahi hun...")
+                    } else if (st == "IDLE") {
+                        cancelPersistentNotification()
+                    }
+                    AegisAccessibilityService.instance?.setOrbState(st)
                     result.success("OK")
                 }
                 "isStopRequested" -> {
                     result.success(AegisAccessibilityService.stopRequested)
                 }
+                "copyToClipboard" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("AegisReply", text))
+                    result.success("Copied")
+                }
                 "readScreen" -> {
                     val service = AegisAccessibilityService.instance
                     if (service != null) {
+                        service.setOrbState("SEEING")
                         result.success(service.captureCurrentScreen())
                     } else {
                         result.success("ACCESSIBILITY_OFF")
@@ -49,6 +70,7 @@ class MainActivity: FlutterActivity() {
                     if (service == null) {
                         result.success("Accessibility service band hai, pehle ON karein.")
                     } else {
+                        service.setOrbState("WORKING")
                         val ok = when (action) {
                             "scroll_down" -> service.performScroll(true)
                             "scroll_up" -> service.performScroll(false)
@@ -149,5 +171,29 @@ class MainActivity: FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(NOTIF_CHANNEL, "Aegis Autonomous Background", NotificationManager.IMPORTANCE_LOW)
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.createNotificationChannel(channel)
+        }
+    }
+
+    private fun showPersistentNotification(title: String, body: String) {
+        val notif = NotificationCompat.Builder(this, NOTIF_CHANNEL)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setOngoing(true)
+            .build()
+        val manager = getSystemService(NotificationManager::class.java)
+        manager?.notify(1001, notif)
+    }
+
+    private fun cancelPersistentNotification() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager?.cancel(1001)
     }
 }

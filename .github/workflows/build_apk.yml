@@ -21,7 +21,7 @@ jobs:
         run: |
           flutter create . --org com.example --project-name aegis_agent
           rm -rf test
-      - name: Configure Android 15 Manifest & Accessibility Service
+      - name: Configure Android 15 Manifest & SDK
         run: python3 patch_manifest.py
       - name: Build Release APK
         run: |

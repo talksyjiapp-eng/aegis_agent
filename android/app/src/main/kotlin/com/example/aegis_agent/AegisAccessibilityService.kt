@@ -2,17 +2,24 @@ package com.example.aegis_agent
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
 
@@ -21,60 +28,179 @@ class AegisAccessibilityService : AccessibilityService() {
     companion object {
         var instance: AegisAccessibilityService? = null
         var lastScreenText: String = "Screen abhi read nahi hui hai."
-        var isWorkingOnGoal: Boolean = false
+        var currentState: String = "IDLE"
         var stopRequested: Boolean = false
     }
 
     private var windowManager: WindowManager? = null
-    private var floatingOrb: TextView? = null
+    private var orbRoot: LinearLayout? = null
+    private var faceCircle: LinearLayout? = null
+    private var leftEye: View? = null
+    private var rightEye: View? = null
+    private var mouthBar: View? = null
+    private var statusBadge: TextView? = null
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var animTick = 0
+    private var isRunningAnim = false
+
+    private val animRunnable = object : Runnable {
+        override fun run() {
+            if (!isRunningAnim || orbRoot == null) return
+            animTick++
+            updateFaceAnimation()
+            handler.postDelayed(this, 180)
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        showFloatingCornerOrb()
+        showFloatingCornerFace()
+        isRunningAnim = true
+        handler.post(animRunnable)
     }
 
-    fun updateOrbState(working: Boolean) {
-        isWorkingOnGoal = working
-        floatingOrb?.post {
-            floatingOrb?.text = if (working) "🛑" else "⚡"
-            val bg = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor(if (working) "#DD2E1065" else "#CC0F172A"))
-                setStroke(5, Color.parseColor(if (working) "#10B981" else "#00F0FF"))
-            }
-            floatingOrb?.background = bg
+    fun setOrbState(newState: String) {
+        currentState = newState
+        handler.post {
+            updateFaceColorsAndBadge()
         }
     }
 
-    private fun showFloatingCornerOrb() {
-        if (floatingOrb != null) return
+    private fun updateFaceColorsAndBadge() {
+        val (borderColor, badgeText, badgeBg) = when (currentState) {
+            "LISTENING" -> Triple("#FF2A85", "SUN RAHI HUN", "#DD4A0420")
+            "SEEING" -> Triple("#38BDF8", "SCREEN DEKH RAHI", "#DD0C2D48")
+            "SPEAKING" -> Triple("#10B981", "BOL RAHI HUN", "#DD063729")
+            "WORKING" -> Triple("#A855F7", "KAAM KAR RAHI (STOP)", "#DD2E1065")
+            else -> Triple("#00F0FF", "AEGIS LIVE", "#CC0B1222")
+        }
+
+        val c = Color.parseColor(borderColor)
+        val circleBg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#E6090E1A"))
+            setStroke(5, c)
+        }
+        faceCircle?.background = circleBg
+        leftEye?.setBackgroundColor(c)
+        rightEye?.setBackgroundColor(c)
+        mouthBar?.setBackgroundColor(c)
+
+        statusBadge?.text = badgeText
+        statusBadge?.setTextColor(c)
+        val pillBg = GradientDrawable().apply {
+            cornerRadius = 24f
+            setColor(Color.parseColor(badgeBg))
+            setStroke(2, c)
+        }
+        statusBadge?.background = pillBg
+    }
+
+    private fun updateFaceAnimation() {
+        val blink = (animTick % 22 == 0)
+        leftEye?.layoutParams = leftEye?.layoutParams?.apply {
+            height = if (blink) 3 else 12
+        }
+        rightEye?.layoutParams = rightEye?.layoutParams?.apply {
+            height = if (blink) 3 else 12
+        }
+        leftEye?.requestLayout()
+        rightEye?.requestLayout()
+
+        val mouthH = when (currentState) {
+            "SPEAKING" -> if (animTick % 2 == 0) 18 else 6
+            "LISTENING" -> if (animTick % 2 == 0) 12 else 8
+            "WORKING" -> if (animTick % 2 == 0) 10 else 4
+            else -> 5
+        }
+        val mouthW = when (currentState) {
+            "SPEAKING" -> if (animTick % 2 == 0) 34 else 22
+            else -> 26
+        }
+        mouthBar?.layoutParams = mouthBar?.layoutParams?.apply {
+            height = mouthH
+            width = mouthW
+        }
+        mouthBar?.requestLayout()
+    }
+
+    private fun showFloatingCornerFace() {
+        if (orbRoot != null) return
         try {
             windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-            val orb = TextView(this).apply {
-                text = "⚡"
-                textSize = 18f
-                setTextColor(Color.CYAN)
-                gravity = Gravity.CENTER
-                val bg = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#CC0F172A"))
-                    setStroke(4, Color.parseColor("#00F0FF"))
-                }
-                background = bg
-                elevation = 14f
+
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
             }
 
+            val circle = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                elevation = 16f
+            }
+
+            val eyesRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+
+            val lEye = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(16, 12).apply {
+                    setMargins(0, 0, 18, 0)
+                }
+            }
+            val rEye = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(16, 12)
+            }
+            eyesRow.addView(lEye)
+            eyesRow.addView(rEye)
+
+            val mouth = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(26, 6).apply {
+                    setMargins(0, 14, 0, 0)
+                }
+            }
+
+            circle.addView(eyesRow)
+            circle.addView(mouth)
+
+            val badge = TextView(this).apply {
+                text = "AEGIS LIVE"
+                textSize = 9.5f
+                setPadding(14, 4, 14, 4)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(0, 6, 0, 0)
+                }
+            }
+
+            container.addView(circle, LinearLayout.LayoutParams(126, 126))
+            container.addView(badge)
+
+            faceCircle = circle
+            leftEye = lEye
+            rightEye = rEye
+            mouthBar = mouth
+            statusBadge = badge
+            orbRoot = container
+            updateFaceColorsAndBadge()
+
             val params = WindowManager.LayoutParams(
-                130,
-                130,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
-                x = 20
-                y = 350
+                x = 18
+                y = 320
             }
 
             var initialX = 0
@@ -82,7 +208,7 @@ class AegisAccessibilityService : AccessibilityService() {
             var initialTouchX = 0f
             var initialTouchY = 0f
 
-            orb.setOnTouchListener { v, event ->
+            container.setOnTouchListener { v, event ->
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         initialX = params.x
@@ -94,16 +220,16 @@ class AegisAccessibilityService : AccessibilityService() {
                     MotionEvent.ACTION_MOVE -> {
                         params.x = initialX - (event.rawX - initialTouchX).toInt()
                         params.y = initialY + (event.rawY - initialTouchY).toInt()
-                        windowManager?.updateViewLayout(orb, params)
+                        windowManager?.updateViewLayout(container, params)
                         true
                     }
                     MotionEvent.ACTION_UP -> {
                         val moved = abs(event.rawX - initialTouchX) + abs(event.rawY - initialTouchY)
                         if (moved < 15) {
                             v.performClick()
-                            if (isWorkingOnGoal) {
+                            if (currentState == "WORKING") {
                                 stopRequested = true
-                                updateOrbState(false)
+                                setOrbState("IDLE")
                             } else {
                                 captureCurrentScreen()
                                 val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
@@ -117,8 +243,7 @@ class AegisAccessibilityService : AccessibilityService() {
                 }
             }
 
-            floatingOrb = orb
-            windowManager?.addView(orb, params)
+            windowManager?.addView(container, params)
         } catch (_: Exception) {}
     }
 
@@ -187,19 +312,42 @@ class AegisAccessibilityService : AccessibilityService() {
         var targetNode: AccessibilityNodeInfo? = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (targetNode == null) {
             targetNode = findFirstEditableNode(root)
-            targetNode?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
+        if (targetNode == null) {
+            val hints = listOf("Search", "Type", "Message", "Comment", "Ask", "Write", "Add a comment")
+            for (h in hints) {
+                if (clickNodeByText(h)) {
+                    val refreshed = rootInActiveWindow
+                    targetNode = refreshed?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: findFirstEditableNode(refreshed)
+                    if (targetNode != null) break
+                }
+            }
+        }
+
         if (targetNode == null) return false
+
+        targetNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        targetNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
 
         val args = Bundle()
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, textToType)
-        val typed = targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        var typed = targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+
+        if (!typed) {
+            try {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("aegis_input", textToType))
+                typed = targetNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            } catch (_: Exception) {}
+        }
 
         if (typed && submitEnter) {
-            val submitLabels = listOf("Send", "Search", "Post", "Go", "Done", "Submit")
-            for (lbl in submitLabels) {
-                if (clickNodeByText(lbl)) break
-            }
+            handler.postDelayed({
+                val submitLabels = listOf("Send", "Search", "Post", "Go", "Done", "Submit", "Next")
+                for (lbl in submitLabels) {
+                    if (clickNodeByText(lbl)) break
+                }
+            }, 350)
         }
         return typed
     }
@@ -234,10 +382,12 @@ class AegisAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        isRunningAnim = false
+        handler.removeCallbacks(animRunnable)
         try {
-            if (floatingOrb != null) {
-                windowManager?.removeView(floatingOrb)
-                floatingOrb = null
+            if (orbRoot != null) {
+                windowManager?.removeView(orbRoot)
+                orbRoot = null
             }
         } catch (_: Exception) {}
         instance = null
