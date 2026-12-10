@@ -17,17 +17,30 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - name: Initialize Clean Android Project
+      - name: Backup Custom Code & Init Android
         run: |
-          rm -rf test
+          mkdir -p /tmp/aegis_bak/kt
+          cp -r lib /tmp/aegis_bak/lib
+          cp -r android/app/src/main/kotlin/com/example/aegis_agent/* /tmp/aegis_bak/kt/
+          cp -r android/app/src/main/res/xml /tmp/aegis_bak/xml
+          rm -rf android test
           flutter create . --org com.example --project-name aegis_agent
-          rm -rf test
+          rm -rf test lib/*
+          cp -r /tmp/aegis_bak/lib/* lib/
+          mkdir -p android/app/src/main/kotlin/com/example/aegis_agent android/app/src/main/res/xml
+          cp -r /tmp/aegis_bak/kt/* android/app/src/main/kotlin/com/example/aegis_agent/
+          cp -r /tmp/aegis_bak/xml/* android/app/src/main/res/xml/
       - name: Configure Android 15 Manifest & SDK
         run: python3 patch_manifest.py
-      - name: Build Release APK
+      - name: Build Release APK with Full Error Output
         run: |
           flutter pub get
-          flutter build apk --release --split-per-abi
+          flutter build apk --release --split-per-abi 2>&1 | tee build.log
+          if [ ${PIPESTATUS[0]} -ne 0 ]; then
+            echo "::error::$(grep -E 'Error:|FAILURE:|e: file' build.log | head -n 5 | tr '
+' ' ')"
+            exit 1
+          fi
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
