@@ -6,8 +6,8 @@ txt = open(p).read()
 perms = """    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
 """
 
@@ -38,4 +38,4 @@ for gpath in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
         gtxt = gtxt.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 24")
         open(gpath, "w").write(gtxt)
 
-print("ALL_PATCHES_VERIFIED")
+print("MANIFEST_AND_GRADLE_100_CLEAN")

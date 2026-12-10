@@ -17,15 +17,17 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - name: Initialize Android files
+      - name: Initialize Clean Android Project
         run: |
+          rm -rf test
           flutter create . --org com.example --project-name aegis_agent
           rm -rf test
       - name: Configure Android 15 Manifest & SDK
         run: python3 patch_manifest.py
-      - name: Build Release APK
+      - name: Verify Dart & Build Release APK
         run: |
           flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter build apk --release --split-per-abi
       - name: Upload APK
         uses: actions/upload-artifact@v4
