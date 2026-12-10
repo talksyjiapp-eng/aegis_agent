@@ -21,9 +21,9 @@ jobs:
         run: |
           flutter create . --org com.example --project-name aegis_agent
           rm -rf test
-      - name: Add Permissions
+      - name: Add Permissions and Android 15 Package Queries
         run: |
-          sed -i '/<application/i \    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>' android/app/src/main/AndroidManifest.xml
+          sed -i '/<application/i \    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>\n    <queries>\n        <package android:name="com.termux" />\n    </queries>' android/app/src/main/AndroidManifest.xml
       - name: Analyze & Build APK
         run: |
           flutter pub get

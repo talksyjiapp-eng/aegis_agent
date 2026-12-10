@@ -19,7 +19,8 @@ class AegisToolKit {
   Future<String> inspectServerHeaders(String targetUrl) async {
     try {
       final uri = Uri.parse(targetUrl.startsWith('http') ? targetUrl : 'https://$targetUrl');
-      final response = await http.head(uri).timeout(const Duration(seconds: 8));
+      // FIX: HEAD ki jagah GET use kiya taaki 405 error na aaye
+      final response = await http.get(uri).timeout(const Duration(seconds: 8));
       final headers = response.headers;
       List<String> missing = [];
       if (!headers.containsKey('x-content-type-options')) missing.add('X-Content-Type-Options');
@@ -47,9 +48,9 @@ class AegisToolKit {
     if (connectivity.contains(ConnectivityResult.none)) {
       return "Offline Mode: Internet band hai, lekin local tools kaam kar rahe hain.";
     }
-    final systemPrompt = """
+    const systemPrompt = """
 Tum Aegis ho—ek Next-Gen Autonomous Agent. Hinglish me short aur smart jawab do.
-Agar koi tool chalana ho to sirf JSON do: {"tool": "tool_name", "arg": "value"}
+Agar koi tool chalana ho to sirf raw JSON do (bina markdown backticks ke): {"tool": "tool_name", "arg": "value"}
 Tools: "diagnostics", "audit_headers", "termux", "none".
 """;
     final fullInput = toolContext != null
