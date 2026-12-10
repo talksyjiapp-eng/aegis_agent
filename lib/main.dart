@@ -79,9 +79,9 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
 
     _blinkTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
       if (!mounted) return;
-      setState(() => _isBlinking = true);
+      setState(() { _isBlinking = true; });
       await Future.delayed(const Duration(milliseconds: 140));
-      if (mounted) setState(() => _isBlinking = false);
+      if (mounted) setState(() { _isBlinking = false; });
     });
 
     _loadSessions();
@@ -159,13 +159,13 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
   Future<void> _pickImage() async {
     final XFile? file = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
     if (file != null && mounted) {
-      setState(() => _selectedImagePath = file.path);
+      setState(() { _selectedImagePath = file.path; });
     }
   }
 
   Future<void> _checkOrb() async {
     final active = await _swarm.isAccessibilityActive();
-    if (mounted) setState(() => _orbActive = active);
+    if (mounted) setState(() { _orbActive = active; });
   }
 
   Future<void> _initVoice() async {
@@ -207,7 +207,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
     final spokenText = _cleanForSpeech(text);
     if (spokenText.isEmpty) return;
 
-    if (mounted) setState(() => _isSpeaking = true);
+    if (mounted) setState(() { _isSpeaking = true; });
     await _swarm.setOrbState('SPEAKING');
 
     final sentences = spokenText.split(RegExp(r'(?<=[.!?])\s+'));
@@ -228,7 +228,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
       await Future.delayed(const Duration(milliseconds: 140));
     }
 
-    if (mounted) setState(() => _isSpeaking = false);
+    if (mounted) setState(() { _isSpeaking = false; });
     await _swarm.setOrbState(_liveMode ? 'LISTENING' : 'IDLE');
 
     if (_liveMode && mounted && !_isBusy) {
@@ -239,11 +239,11 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
 
   Future<void> _listenVoice() async {
     await _tts.stop();
-    if (mounted) setState(() => _isSpeaking = false);
+    if (mounted) setState(() { _isSpeaking = false; });
 
     if (_isListening && !_liveMode) {
       await _speech.stop();
-      setState(() => _isListening = false);
+      setState(() { _isListening = false; });
       await _swarm.setOrbState('IDLE');
       return;
     }
@@ -252,24 +252,24 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
 
     final available = await _speech.initialize(
       onError: (_) {
-        if (mounted) setState(() => _isListening = false);
+        if (mounted) setState(() { _isListening = false; });
       },
       onStatus: (s) {
         if (s == 'done' || s == 'notListening') {
-          if (mounted) setState(() => _isListening = false);
+          if (mounted) setState(() { _isListening = false; });
         }
       },
     );
 
     if (available) {
-      setState(() => _isListening = true);
+      setState(() { _isListening = true; });
       await _swarm.setOrbState('LISTENING');
       await _speech.listen(
         localeId: "hi_IN",
         onResult: (res) {
-          setState(() => _inputCtrl.text = res.recognizedWords);
+          setState(() { _inputCtrl.text = res.recognizedWords; });
           if (res.finalResult) {
-            setState(() => _isListening = false);
+            setState(() { _isListening = false; });
             _dispatchToSwarm(res.recognizedWords);
           }
         },
@@ -494,7 +494,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                       ),
                       title: Text(s['title']?.toString() ?? 'Target', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
                       onTap: () {
-                        setState(() => _activeIdx = idx);
+                        setState(() { _activeIdx = idx; });
                         Navigator.pop(context);
                       },
                     );
@@ -527,9 +527,9 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
             onPressed: () {
               if (_voiceEnabled) {
                 _tts.stop();
-                setState(() => _isSpeaking = false);
+                setState(() { _isSpeaking = false; });
               }
-              setState(() => _voiceEnabled = !_voiceEnabled);
+              setState(() { _voiceEnabled = !_voiceEnabled; });
             },
           ),
         ],
@@ -546,12 +546,12 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                   backgroundColor: _liveMode ? Colors.green.withValues(alpha: 0.3) : null,
                   label: Text(_liveMode ? "Live Mode ON" : "Live Mode"),
                   onPressed: () {
-                    setState(() => _liveMode = !_liveMode);
+                    setState(() { _liveMode = !_liveMode; });
                     if (_liveMode) {
                       _listenVoice();
                     } else {
                       _speech.stop();
-                      setState(() => _isListening = false);
+                      setState(() { _isListening = false; });
                       _swarm.setOrbState('IDLE');
                     }
                   },
@@ -675,7 +675,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                   const Expanded(child: Text("Image ready hai Boss, sawal likhein ya Send dabayein", style: TextStyle(fontSize: 12, color: Colors.cyanAccent))),
                   IconButton(
                     icon: const Icon(Icons.close, size: 18, color: Colors.redAccent),
-                    onPressed: () => setState(() => _selectedImagePath = null),
+                    onPressed: () => setState(() { _selectedImagePath = null; }),
                   ),
                 ],
               ),
