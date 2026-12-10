@@ -18,13 +18,16 @@ jobs:
         with:
           channel: 'stable'
       - name: Initialize Android files
-        run: flutter create . --org com.example --project-name aegis_agent
+        run: |
+          flutter create . --org com.example --project-name aegis_agent
+          rm -rf test
       - name: Add Permissions
         run: |
           sed -i '/<application/i \    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>' android/app/src/main/AndroidManifest.xml
-      - name: Build APK
+      - name: Analyze & Build APK
         run: |
           flutter pub get
+          flutter analyze --no-fatal-infos
           flutter build apk --release --split-per-abi
       - name: Upload APK
         uses: actions/upload-artifact@v4
