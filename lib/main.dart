@@ -412,10 +412,10 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
       padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
         gradient: RadialGradient(
-          colors: [coreColor.withValues(alpha: 0.24), const Color(0xFF060913)],
+          colors: [coreColor.withOpacity(0.24), const Color(0xFF060913)],
           radius: 0.85,
         ),
-        border: Border(bottom: BorderSide(color: coreColor.withValues(alpha: 0.35), width: 1)),
+        border: Border(bottom: BorderSide(color: coreColor.withOpacity(0.35), width: 1)),
       ),
       child: Column(
         children: [
@@ -440,7 +440,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                         height: 82,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          border: Border.all(color: coreColor.withValues(alpha: 0.55), width: 2),
+                          border: Border.all(color: coreColor.withOpacity(0.55), width: 2),
                         ),
                       ),
                     ),
@@ -535,7 +535,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                       selectedTileColor: const Color(0xFF1E293B),
                       leading: CircleAvatar(
                         radius: 14,
-                        backgroundColor: const Color(0xFF00F0FF).withValues(alpha: 0.2),
+                        backgroundColor: const Color(0xFF00F0FF).withOpacity(0.2),
                         child: Text("#${s['number']}", style: const TextStyle(fontSize: 11, color: Color(0xFF00F0FF))),
                       ),
                       title: Text(s['title']?.toString() ?? 'Target', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
@@ -605,7 +605,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
             child: Row(
               children: [
                 ActionChip(
-                  backgroundColor: _liveMode ? Colors.green.withValues(alpha: 0.3) : null,
+                  backgroundColor: _liveMode ? Colors.green.withOpacity(0.3) : null,
                   label: Text(_liveMode ? "Live Mic ON" : "Live Mic", style: const TextStyle(fontSize: 11)),
                   onPressed: () {
                     setState(() => _liveMode = !_liveMode);
@@ -665,7 +665,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                     decoration: BoxDecoration(
                       color: const Color(0xFF0F172A),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.45)),
+                      border: Border.all(color: const Color(0xFF8B5CF6).withOpacity(0.45)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -691,7 +691,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
                     decoration: BoxDecoration(
                       color: isUser ? const Color(0xFF1E293B) : const Color(0xFF131C31),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: isUser ? Colors.white24 : const Color(0xFF00F0FF).withValues(alpha: 0.5)),
+                      border: Border.all(color: isUser ? Colors.white24 : const Color(0xFF00F0FF).withOpacity(0.5)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

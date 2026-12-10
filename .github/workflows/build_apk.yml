@@ -19,10 +19,10 @@ jobs:
           channel: 'stable'
       - name: Backup Custom Code & Init Android
         run: |
-          mkdir -p /tmp/aegis_bak/kt
+          mkdir -p /tmp/aegis_bak/kt /tmp/aegis_bak/xml
           cp -r lib /tmp/aegis_bak/lib
           cp -r android/app/src/main/kotlin/com/example/aegis_agent/* /tmp/aegis_bak/kt/
-          cp -r android/app/src/main/res/xml /tmp/aegis_bak/xml
+          cp -r android/app/src/main/res/xml/* /tmp/aegis_bak/xml/
           rm -rf android test
           flutter create . --org com.example --project-name aegis_agent
           rm -rf test lib/*
@@ -32,15 +32,18 @@ jobs:
           cp -r /tmp/aegis_bak/xml/* android/app/src/main/res/xml/
       - name: Configure Android 15 Manifest & SDK
         run: python3 patch_manifest.py
-      - name: Build Release APK with Full Error Output
+      - name: Build Release APK
         run: |
           flutter pub get
-          set -o pipefail
-          flutter build apk --release --split-per-abi 2>&1 | tee build.log
-      - name: Print Build Error Summary on Failure
-        if: failure()
-        run: |
-          grep -E "Error:|FAILURE:|e: file|Execution failed" build.log | tail -n 20 || tail -n 30 build.log
+          set +e
+          flutter build apk --release --split-per-abi > build.log 2>&1
+          CODE=$?
+          cat build.log
+          if [ $CODE -ne 0 ]; then
+            ERR=$(grep -E "Error:|FAILURE:|e: file|Execution failed|Exception" build.log | head -n 6 | tr '\n' ' ')
+            echo "::error::$ERR"
+            exit $CODE
+          fi
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
