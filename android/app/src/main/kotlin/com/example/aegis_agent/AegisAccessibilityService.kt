@@ -21,6 +21,8 @@ class AegisAccessibilityService : AccessibilityService() {
     companion object {
         var instance: AegisAccessibilityService? = null
         var lastScreenText: String = "Screen abhi read nahi hui hai."
+        var isWorkingOnGoal: Boolean = false
+        var stopRequested: Boolean = false
     }
 
     private var windowManager: WindowManager? = null
@@ -30,6 +32,19 @@ class AegisAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         showFloatingCornerOrb()
+    }
+
+    fun updateOrbState(working: Boolean) {
+        isWorkingOnGoal = working
+        floatingOrb?.post {
+            floatingOrb?.text = if (working) "🛑" else "⚡"
+            val bg = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor(if (working) "#DD2E1065" else "#CC0F172A"))
+                setStroke(5, Color.parseColor(if (working) "#10B981" else "#00F0FF"))
+            }
+            floatingOrb?.background = bg
+        }
     }
 
     private fun showFloatingCornerOrb() {
@@ -47,12 +62,12 @@ class AegisAccessibilityService : AccessibilityService() {
                     setStroke(4, Color.parseColor("#00F0FF"))
                 }
                 background = bg
-                elevation = 12f
+                elevation = 14f
             }
 
             val params = WindowManager.LayoutParams(
-                125,
-                125,
+                130,
+                130,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT
@@ -86,10 +101,15 @@ class AegisAccessibilityService : AccessibilityService() {
                         val moved = abs(event.rawX - initialTouchX) + abs(event.rawY - initialTouchY)
                         if (moved < 15) {
                             v.performClick()
-                            captureCurrentScreen()
-                            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-                            launchIntent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            if (launchIntent != null) startActivity(launchIntent)
+                            if (isWorkingOnGoal) {
+                                stopRequested = true
+                                updateOrbState(false)
+                            } else {
+                                captureCurrentScreen()
+                                val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                                launchIntent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                if (launchIntent != null) startActivity(launchIntent)
+                            }
                         }
                         true
                     }
@@ -109,10 +129,12 @@ class AegisAccessibilityService : AccessibilityService() {
     fun captureCurrentScreen(): String {
         val root = rootInActiveWindow ?: return lastScreenText
         val sb = StringBuilder()
+        val pkg = root.packageName?.toString() ?: "unknown"
+        sb.append("[App: ").append(pkg).append("] ")
         traverseNodes(root, sb)
         val result = sb.toString().trim()
-        if (result.isNotEmpty() && !result.contains("AEGIS // BOSS LOYAL AI")) {
-            lastScreenText = if (result.length > 1500) result.substring(0, 1500) else result
+        if (result.isNotEmpty() && !pkg.contains("aegis_agent")) {
+            lastScreenText = if (result.length > 1800) result.substring(0, 1800) else result
         }
         return lastScreenText
     }
@@ -121,10 +143,13 @@ class AegisAccessibilityService : AccessibilityService() {
         if (node == null) return
         val txt = node.text?.toString()?.trim()
         val desc = node.contentDescription?.toString()?.trim()
+        val editable = if (node.isEditable) "(InputBox)" else ""
         if (!txt.isNullOrEmpty()) {
-            sb.append(txt).append(" | ")
+            sb.append(txt).append(editable).append(" | ")
         } else if (!desc.isNullOrEmpty()) {
-            sb.append(desc).append(" | ")
+            sb.append(desc).append(editable).append(" | ")
+        } else if (node.isEditable) {
+            sb.append("EmptyInputBox | ")
         }
         for (i in 0 until node.childCount) {
             traverseNodes(node.getChild(i), sb)
@@ -146,19 +171,54 @@ class AegisAccessibilityService : AccessibilityService() {
         return false
     }
 
-    fun typeTextInFocusedField(textToType: String): Boolean {
+    fun tapAtPercent(xPct: Float, yPct: Float): Boolean {
+        val dm = resources.displayMetrics
+        val x = (dm.widthPixels * (xPct.coerceIn(5f, 95f) / 100f))
+        val y = (dm.heightPixels * (yPct.coerceIn(5f, 95f) / 100f))
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    fun typeTextAndSubmit(textToType: String, submitEnter: Boolean): Boolean {
         val root = rootInActiveWindow ?: return false
-        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        var targetNode: AccessibilityNodeInfo? = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (targetNode == null) {
+            targetNode = findFirstEditableNode(root)
+            targetNode?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        if (targetNode == null) return false
+
         val args = Bundle()
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, textToType)
-        return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val typed = targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+
+        if (typed && submitEnter) {
+            val submitLabels = listOf("Send", "Search", "Post", "Go", "Done", "Submit")
+            for (lbl in submitLabels) {
+                if (clickNodeByText(lbl)) break
+            }
+        }
+        return typed
+    }
+
+    private fun findFirstEditableNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.isEditable) return node
+        for (i in 0 until node.childCount) {
+            val found = findFirstEditableNode(node.getChild(i))
+            if (found != null) return found
+        }
+        return null
     }
 
     fun performScroll(down: Boolean): Boolean {
-        val displayMetrics = resources.displayMetrics
-        val midX = displayMetrics.widthPixels / 2f
-        val startY = if (down) displayMetrics.heightPixels * 0.75f else displayMetrics.heightPixels * 0.25f
-        val endY = if (down) displayMetrics.heightPixels * 0.25f else displayMetrics.heightPixels * 0.75f
+        val dm = resources.displayMetrics
+        val midX = dm.widthPixels / 2f
+        val startY = if (down) dm.heightPixels * 0.75f else dm.heightPixels * 0.25f
+        val endY = if (down) dm.heightPixels * 0.25f else dm.heightPixels * 0.75f
 
         val path = Path().apply {
             moveTo(midX, startY)

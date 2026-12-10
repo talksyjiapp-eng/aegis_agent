@@ -1,7 +1,9 @@
 package com.example.aegis_agent
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -23,6 +25,15 @@ class MainActivity: FlutterActivity() {
                 "isAccessibilityActive" -> {
                     result.success(AegisAccessibilityService.instance != null)
                 }
+                "setGoalActive" -> {
+                    val active = call.argument<Boolean>("active") ?: false
+                    AegisAccessibilityService.stopRequested = false
+                    AegisAccessibilityService.instance?.updateOrbState(active)
+                    result.success("OK")
+                }
+                "isStopRequested" -> {
+                    result.success(AegisAccessibilityService.stopRequested)
+                }
                 "readScreen" -> {
                     val service = AegisAccessibilityService.instance
                     if (service != null) {
@@ -43,11 +54,19 @@ class MainActivity: FlutterActivity() {
                             "scroll_up" -> service.performScroll(false)
                             "back" -> service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
                             "home" -> service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+                            "recents" -> service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
                             "click" -> service.clickNodeByText(value)
-                            "type" -> service.typeTextInFocusedField(value)
+                            "type" -> service.typeTextAndSubmit(value, false)
+                            "type_enter" -> service.typeTextAndSubmit(value, true)
+                            "tap_xy" -> {
+                                val parts = value.split(",")
+                                val xp = parts.getOrNull(0)?.trim()?.toFloatOrNull() ?: 50f
+                                val yp = parts.getOrNull(1)?.trim()?.toFloatOrNull() ?: 50f
+                                service.tapAtPercent(xp, yp)
+                            }
                             else -> false
                         }
-                        result.success(if (ok) "Action poora hua: $action $value" else "Screen par '$value' nahi mila")
+                        result.success(if (ok) "Done: $action ($value)" else "Failed: $action ($value)")
                     }
                 }
                 "runTermux" -> {
@@ -59,38 +78,69 @@ class MainActivity: FlutterActivity() {
                         intent.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
                         intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", cmd))
                         intent.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-                        startService(intent)
-                        result.success("Sent")
+                        try {
+                            startService(intent)
+                        } catch (_: Exception) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startForegroundService(intent)
+                            }
+                        }
+                        result.success("Termux me command chala di: $cmd")
                     } catch (e: Exception) {
-                        result.error("TERMUX_ERR", e.message, null)
+                        result.success("Termux error: ${e.message}")
                     }
                 }
                 "launchApp" -> {
-                    val target = (call.argument<String>("target") ?: "").lowercase()
+                    val target = (call.argument<String>("target") ?: "").lowercase().trim()
                     try {
-                        val pkg = when {
-                            target.contains("insta") -> "com.instagram.android"
-                            target.contains("whatsapp") -> "com.whatsapp"
-                            target.contains("youtube") -> "com.google.android.youtube"
-                            target.contains("termux") -> "com.termux"
-                            else -> ""
-                        }
-                        if (pkg.isNotEmpty()) {
-                            val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
-                            if (launchIntent != null) {
-                                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                startActivity(launchIntent)
-                                result.success("App open kar diya: $pkg")
-                            } else if (pkg == "com.instagram.android") {
-                                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/imran_vibe.s/"))
-                                webIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                startActivity(webIntent)
-                                result.success("Instagram profile browser me khol diya")
-                            } else {
-                                result.success("App phone me install nahi mila: $pkg")
-                            }
+                        if (target.startsWith("http://") || target.startsWith("https://")) {
+                            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+                            webIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(webIntent)
+                            result.success("URL khol diya: $target")
+                        } else if (target.contains("setting")) {
+                            val sIntent = Intent(Settings.ACTION_SETTINGS)
+                            sIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(sIntent)
+                            result.success("Phone Settings khol di")
                         } else {
-                            result.success("Target app samajh nahi aaya: $target")
+                            var pkg = when {
+                                target.contains("insta") -> "com.instagram.android"
+                                target.contains("whatsapp") -> "com.whatsapp"
+                                target.contains("youtube") -> "com.google.android.youtube"
+                                target.contains("termux") -> "com.termux"
+                                target.contains("chrome") || target.contains("browser") -> "com.android.chrome"
+                                target.contains("capcut") -> "com.lemon.lvoverseas"
+                                target.contains("vn") -> "com.frontrow.vlog"
+                                target.contains("chatgpt") -> "com.openai.chatgpt"
+                                else -> ""
+                            }
+
+                            if (pkg.isEmpty()) {
+                                val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+                                for (app in apps) {
+                                    val label = packageManager.getApplicationLabel(app).toString().lowercase()
+                                    if (label.contains(target) || app.packageName.lowercase().contains(target)) {
+                                        if (packageManager.getLaunchIntentForPackage(app.packageName) != null) {
+                                            pkg = app.packageName
+                                            break
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (pkg.isNotEmpty()) {
+                                val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
+                                if (launchIntent != null) {
+                                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    startActivity(launchIntent)
+                                    result.success("App khol diya: $target ($pkg)")
+                                } else {
+                                    result.success("App launchable nahi hai: $pkg")
+                                }
+                            } else {
+                                result.success("Phone me '$target' app nahi mila")
+                            }
                         }
                     } catch (e: Exception) {
                         result.success("Launch error: ${e.message}")
