@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -29,11 +30,13 @@ class AegisAccessibilityService : AccessibilityService() {
         var instance: AegisAccessibilityService? = null
         var lastScreenText: String = "Screen abhi read nahi hui hai."
         var currentState: String = "IDLE"
+        var activeAgentLabel: String = "AEGIS LIVE"
         var stopRequested: Boolean = false
+        var quickScanRequested: Boolean = false
     }
 
     private var windowManager: WindowManager? = null
-    private var orbRoot: LinearLayout? = null
+    private var orbRoot: LinearLayout? null
     private var faceCircle: LinearLayout? = null
     private var leftEye: View? = null
     private var rightEye: View? = null
@@ -61,8 +64,11 @@ class AegisAccessibilityService : AccessibilityService() {
         handler.post(animRunnable)
     }
 
-    fun setOrbState(newState: String) {
+    fun setOrbState(newState: String, agentName: String = "") {
         currentState = newState
+        if (agentName.isNotEmpty()) {
+            activeAgentLabel = agentName.uppercase()
+        }
         handler.post {
             updateFaceColorsAndBadge()
         }
@@ -73,8 +79,11 @@ class AegisAccessibilityService : AccessibilityService() {
             "LISTENING" -> Triple("#FF2A85", "SUN RAHI HUN", "#DD4A0420")
             "SEEING" -> Triple("#38BDF8", "SCREEN DEKH RAHI", "#DD0C2D48")
             "SPEAKING" -> Triple("#10B981", "BOL RAHI HUN", "#DD063729")
-            "WORKING" -> Triple("#A855F7", "KAAM KAR RAHI (STOP)", "#DD2E1065")
-            else -> Triple("#00F0FF", "AEGIS LIVE", "#CC0B1222")
+            "CYBER" -> Triple("#EF4444", "CYBER AUDIT (STOP)", "#DD450A0A")
+            "CODE" -> Triple("#F59E0B", "CODE SURGEON", "#DD451A03")
+            "SHIZUKU" -> Triple("#EC4899", "SHIZUKU KERNEL", "#DD500724")
+            "WORKING" -> Triple("#A855F7", "$activeAgentLabel (STOP)", "#DD2E1065")
+            else -> Triple("#00F0FF", activeAgentLabel, "#CC0B1222")
         }
 
         val c = Color.parseColor(borderColor)
@@ -109,10 +118,11 @@ class AegisAccessibilityService : AccessibilityService() {
         leftEye?.requestLayout()
         rightEye?.requestLayout()
 
-        val mouthH = when (currentState) {
-            "SPEAKING" -> if (animTick % 2 == 0) 18 else 6
-            "LISTENING" -> if (animTick % 2 == 0) 12 else 8
-            "WORKING" -> if (animTick % 2 == 0) 10 else 4
+        val activeWorking = currentState in listOf("WORKING", "CYBER", "CODE", "SHIZUKU")
+        val mouthH = when {
+            currentState == "SPEAKING" -> if (animTick % 2 == 0) 18 else 6
+            currentState == "LISTENING" -> if (animTick % 2 == 0) 12 else 8
+            activeWorking -> if (animTick % 2 == 0) 10 else 4
             else -> 5
         }
         val mouthW = when (currentState) {
@@ -207,6 +217,7 @@ class AegisAccessibilityService : AccessibilityService() {
             var initialY = 0
             var initialTouchX = 0f
             var initialTouchY = 0f
+            var downTime = 0L
 
             container.setOnTouchListener { v, event ->
                 when (event.action) {
@@ -215,6 +226,7 @@ class AegisAccessibilityService : AccessibilityService() {
                         initialY = params.y
                         initialTouchX = event.rawX
                         initialTouchY = event.rawY
+                        downTime = System.currentTimeMillis()
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -225,13 +237,18 @@ class AegisAccessibilityService : AccessibilityService() {
                     }
                     MotionEvent.ACTION_UP -> {
                         val moved = abs(event.rawX - initialTouchX) + abs(event.rawY - initialTouchY)
+                        val heldMs = System.currentTimeMillis() - downTime
                         if (moved < 15) {
                             v.performClick()
-                            if (currentState == "WORKING") {
+                            val isBusyState = currentState in listOf("WORKING", "CYBER", "CODE", "SHIZUKU")
+                            if (isBusyState) {
                                 stopRequested = true
-                                setOrbState("IDLE")
+                                setOrbState("IDLE", "AEGIS LIVE")
                             } else {
                                 captureCurrentScreen()
+                                if (heldMs > 650) {
+                                    quickScanRequested = true
+                                }
                                 val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
                                 launchIntent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                 if (launchIntent != null) startActivity(launchIntent)
@@ -255,29 +272,40 @@ class AegisAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return lastScreenText
         val sb = StringBuilder()
         val pkg = root.packageName?.toString() ?: "unknown"
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.coerceAtLeast(1)
+        val h = dm.heightPixels.coerceAtLeast(1)
         sb.append("[App: ").append(pkg).append("] ")
-        traverseNodes(root, sb)
+        traverseNodes(root, sb, w, h)
         val result = sb.toString().trim()
         if (result.isNotEmpty() && !pkg.contains("aegis_agent")) {
-            lastScreenText = if (result.length > 1800) result.substring(0, 1800) else result
+            lastScreenText = if (result.length > 2200) result.substring(0, 2200) else result
         }
         return lastScreenText
     }
 
-    private fun traverseNodes(node: AccessibilityNodeInfo?, sb: StringBuilder) {
+    private fun traverseNodes(node: AccessibilityNodeInfo?, sb: StringBuilder, screenW: Int, screenH: Int) {
         if (node == null) return
         val txt = node.text?.toString()?.trim()
         val desc = node.contentDescription?.toString()?.trim()
-        val editable = if (node.isEditable) "(InputBox)" else ""
+        val editable = if (node.isEditable) "(Input)" else ""
+        val clickable = node.isClickable
+
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        val xPct = ((rect.centerX() * 100f) / screenW).toInt().coerceIn(1, 99)
+        val yPct = ((rect.centerY() * 100f) / screenH).toInt().coerceIn(1, 99)
+        val coordTag = if (clickable || node.isEditable) "@($xPct,$yPct)" else ""
+
         if (!txt.isNullOrEmpty()) {
-            sb.append(txt).append(editable).append(" | ")
+            sb.append(txt).append(editable).append(coordTag).append(" | ")
         } else if (!desc.isNullOrEmpty()) {
-            sb.append(desc).append(editable).append(" | ")
+            sb.append(desc).append(editable).append(coordTag).append(" | ")
         } else if (node.isEditable) {
-            sb.append("EmptyInputBox | ")
+            sb.append("InputBox").append(coordTag).append(" | ")
         }
         for (i in 0 until node.childCount) {
-            traverseNodes(node.getChild(i), sb)
+            traverseNodes(node.getChild(i), sb, screenW, screenH)
         }
     }
 

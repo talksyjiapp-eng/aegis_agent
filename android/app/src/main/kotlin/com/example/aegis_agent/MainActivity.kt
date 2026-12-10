@@ -1,5 +1,6 @@
 package com.example.aegis_agent
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ClipData
@@ -10,7 +11,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.app.Notification
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -34,15 +34,21 @@ class MainActivity: FlutterActivity() {
                 "isAccessibilityActive" -> {
                     result.success(AegisAccessibilityService.instance != null)
                 }
+                "consumeQuickScan" -> {
+                    val req = AegisAccessibilityService.quickScanRequested
+                    AegisAccessibilityService.quickScanRequested = false
+                    result.success(req)
+                }
                 "setOrbState" -> {
                     val st = call.argument<String>("state") ?: "IDLE"
-                    if (st == "WORKING") {
+                    val ag = call.argument<String>("agent") ?: ""
+                    if (st in listOf("WORKING", "CYBER", "CODE", "SHIZUKU")) {
                         AegisAccessibilityService.stopRequested = false
-                        showPersistentNotification("Aegis Active in Background", "Boss ka target poora kar rahi hun...")
+                        showPersistentNotification("Aegis Active: $ag", "Boss ka target poora kar rahi hun...")
                     } else if (st == "IDLE") {
                         cancelPersistentNotification()
                     }
-                    AegisAccessibilityService.instance?.setOrbState(st)
+                    AegisAccessibilityService.instance?.setOrbState(st, ag)
                     result.success("OK")
                 }
                 "isStopRequested" -> {
@@ -57,7 +63,7 @@ class MainActivity: FlutterActivity() {
                 "readScreen" -> {
                     val service = AegisAccessibilityService.instance
                     if (service != null) {
-                        service.setOrbState("SEEING")
+                        service.setOrbState("SEEING", "SCREEN PILOT")
                         result.success(service.captureCurrentScreen())
                     } else {
                         result.success("ACCESSIBILITY_OFF")
@@ -70,7 +76,7 @@ class MainActivity: FlutterActivity() {
                     if (service == null) {
                         result.success("Accessibility service band hai, pehle ON karein.")
                     } else {
-                        service.setOrbState("WORKING")
+                        service.setOrbState("WORKING", "SCREEN PILOT")
                         val ok = when (action) {
                             "scroll_down" -> service.performScroll(true)
                             "scroll_up" -> service.performScroll(false)
@@ -182,7 +188,13 @@ class MainActivity: FlutterActivity() {
     }
 
     private fun showPersistentNotification(title: String, body: String) {
-        val notif = Notification.Builder(this, NOTIF_CHANNEL)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, NOTIF_CHANNEL)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notif = builder
             .setContentTitle(title)
             .setContentText(body)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
