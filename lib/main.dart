@@ -31,15 +31,15 @@ class AegisSwarmApp extends StatelessWidget {
 class SwarmCommandCenter extends StatefulWidget {
   const SwarmCommandCenter({super.key});
   @override
-  State createState() => _SwarmCommandCenterState();
+  State<SwarmCommandCenter> createState() => _SwarmCommandCenterState();
 }
 
-class _SwarmCommandCenterState extends State with TickerProviderStateMixin {
+class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProviderStateMixin {
   final AegisSwarmEngine _swarm = AegisSwarmEngine();
   final TextEditingController _inputCtrl = TextEditingController();
   final SpeechToText _speech = SpeechToText();
   final FlutterTts _tts = FlutterTts();
-  final List _feed = [];
+  final List<Map<String, dynamic>> _feed = [];
 
   bool _isListening = false;
   bool _isBusy = false;
@@ -77,12 +77,12 @@ class _SwarmCommandCenterState extends State with TickerProviderStateMixin {
     _checkOrb();
   }
 
-  Future _checkOrb() async {
+  Future<void> _checkOrb() async {
     final active = await _swarm.isAccessibilityActive();
     if (mounted) setState(() => _orbActive = active);
   }
 
-  Future _initVoice() async {
+  Future<void> _initVoice() async {
     await Permission.microphone.request();
     await _tts.setLanguage("hi-IN");
     await _tts.awaitSpeakCompletion(true);
@@ -92,7 +92,7 @@ class _SwarmCommandCenterState extends State with TickerProviderStateMixin {
         for (final v in voices) {
           final name = v.toString().toLowerCase();
           if (name.contains('hi-in') && (name.contains('network') || name.contains('wavenet') || name.contains('neural'))) {
-            await _tts.setVoice({"name": v["name"], "locale": v["locale"]});
+            await _tts.setVoice({"name": v["name"].toString(), "locale": v["locale"].toString()});
             break;
           }
         }
@@ -108,7 +108,7 @@ class _SwarmCommandCenterState extends State with TickerProviderStateMixin {
     return const Color(0xFF00F0FF);
   }
 
-  Future _speakWithRealEmotion(String text, String mood) async {
+  Future<void> _speakWithRealEmotion(String text, String mood) async {
     if (!_voiceEnabled) return;
     if (mounted) setState(() => _isSpeaking = true);
 
@@ -136,7 +136,7 @@ class _SwarmCommandCenterState extends State with TickerProviderStateMixin {
     if (mounted) setState(() => _isSpeaking = false);
   }
 
-  Future _listenVoice() async {
+  Future<void> _listenVoice() async {
     await _tts.stop();
     if (mounted) setState(() => _isSpeaking = false);
 
@@ -172,7 +172,7 @@ class _SwarmCommandCenterState extends State with TickerProviderStateMixin {
     }
   }
 
-  Future _dispatchToSwarm([String? voiceText]) async {
+  Future<void> _dispatchToSwarm([String? voiceText]) async {
     final query = (voiceText ?? _inputCtrl.text).trim();
     if (query.isEmpty || _isBusy) return;
     _inputCtrl.clear();
@@ -438,7 +438,7 @@ class _SwarmCommandCenterState extends State with TickerProviderStateMixin {
               padding: const EdgeInsets.all(12),
               itemCount: _feed.length,
               itemBuilder: (context, i) {
-                final item = _feed[i] as Map;
+                final item = _feed[i];
                 final type = item['type'];
 
                 if (type == 'agent_talk') {

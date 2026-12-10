@@ -34,71 +34,72 @@ class AegisAccessibilityService : AccessibilityService() {
 
     private fun showFloatingCornerOrb() {
         if (floatingOrb != null) return
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-
-        val orb = TextView(this).apply {
-            text = "⚡"
-            textSize = 18f
-            setTextColor(Color.CYAN)
-            gravity = Gravity.CENTER
-            val bg = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#CC0F172A"))
-                setStroke(4, Color.parseColor("#00F0FF"))
+        try {
+            windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+            val orb = TextView(this).apply {
+                text = "⚡"
+                textSize = 18f
+                setTextColor(Color.CYAN)
+                gravity = Gravity.CENTER
+                val bg = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#CC0F172A"))
+                    setStroke(4, Color.parseColor("#00F0FF"))
+                }
+                background = bg
+                elevation = 12f
             }
-            background = bg
-            elevation = 12f
-        }
 
-        val params = WindowManager.LayoutParams(
-            125,
-            125,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = 20
-            y = 350
-        }
+            val params = WindowManager.LayoutParams(
+                125,
+                125,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                x = 20
+                y = 350
+            }
 
-        var initialX = 0
-        var initialY = 0
-        var initialTouchX = 0f
-        var initialTouchY = 0f
+            var initialX = 0
+            var initialY = 0
+            var initialTouchX = 0f
+            var initialTouchY = 0f
 
-        orb.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    initialX = params.x
-                    initialY = params.y
-                    initialTouchX = event.rawX
-                    initialTouchY = event.rawY
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    params.x = initialX - (event.rawX - initialTouchX).toInt()
-                    params.y = initialY + (event.rawY - initialTouchY).toInt()
-                    windowManager?.updateViewLayout(orb, params)
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    val moved = abs(event.rawX - initialTouchX) + abs(event.rawY - initialTouchY)
-                    if (moved < 15) {
-                        captureCurrentScreen()
-                        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-                        launchIntent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        launchIntent?.putExtra("from_orb", true)
-                        if (launchIntent != null) startActivity(launchIntent)
+            orb.setOnTouchListener { v, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initialX = params.x
+                        initialY = params.y
+                        initialTouchX = event.rawX
+                        initialTouchY = event.rawY
+                        true
                     }
-                    true
+                    MotionEvent.ACTION_MOVE -> {
+                        params.x = initialX - (event.rawX - initialTouchX).toInt()
+                        params.y = initialY + (event.rawY - initialTouchY).toInt()
+                        windowManager?.updateViewLayout(orb, params)
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val moved = abs(event.rawX - initialTouchX) + abs(event.rawY - initialTouchY)
+                        if (moved < 15) {
+                            v.performClick()
+                            captureCurrentScreen()
+                            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                            launchIntent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            if (launchIntent != null) startActivity(launchIntent)
+                        }
+                        true
+                    }
+                    else -> false
                 }
-                else -> false
             }
-        }
 
-        floatingOrb = orb
-        windowManager?.addView(orb, params)
+            floatingOrb = orb
+            windowManager?.addView(orb, params)
+        } catch (_: Exception) {}
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -120,9 +121,11 @@ class AegisAccessibilityService : AccessibilityService() {
         if (node == null) return
         val txt = node.text?.toString()?.trim()
         val desc = node.contentDescription?.toString()?.trim()
-        if (!txt.isNullOrEmpty()) sb.append(txt).append(" | ")
-        else if (!desc.isNullOrEmpty()) sb.append(desc).append(" | ")
-
+        if (!txt.isNullOrEmpty()) {
+            sb.append(txt).append(" | ")
+        } else if (!desc.isNullOrEmpty()) {
+            sb.append(desc).append(" | ")
+        }
         for (i in 0 until node.childCount) {
             traverseNodes(node.getChild(i), sb)
         }
@@ -130,7 +133,7 @@ class AegisAccessibilityService : AccessibilityService() {
 
     fun clickNodeByText(targetText: String): Boolean {
         val root = rootInActiveWindow ?: return false
-        val nodes = root.findAccessibilityNodeInfosByText(targetText)
+        val nodes = root.findAccessibilityNodeInfosByText(targetText) ?: return false
         for (node in nodes) {
             var clickable: AccessibilityNodeInfo? = node
             while (clickable != null && !clickable.isClickable) {
@@ -171,10 +174,12 @@ class AegisAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (floatingOrb != null) {
-            windowManager?.removeView(floatingOrb)
-            floatingOrb = null
-        }
+        try {
+            if (floatingOrb != null) {
+                windowManager?.removeView(floatingOrb)
+                floatingOrb = null
+            }
+        } catch (_: Exception) {}
         instance = null
     }
 }

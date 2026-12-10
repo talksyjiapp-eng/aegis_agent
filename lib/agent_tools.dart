@@ -14,43 +14,43 @@ class AgentStepLog {
 class AegisSwarmEngine {
   final Battery _battery = Battery();
   static const MethodChannel _nativeChannel = MethodChannel('com.aegis.agent/tools');
-  final List _memory = [];
+  final List<String> _memory = [];
 
-  Future openAccessibilitySettings() async {
+  Future<void> openAccessibilitySettings() async {
     await _nativeChannel.invokeMethod('openAccessibilitySettings');
   }
 
-  Future isAccessibilityActive() async {
+  Future<bool> isAccessibilityActive() async {
     final res = await _nativeChannel.invokeMethod('isAccessibilityActive');
     return res == true;
   }
 
-  Future readCurrentScreen() async {
+  Future<String> readCurrentScreen() async {
     final res = await _nativeChannel.invokeMethod('readScreen');
     return res.toString();
   }
 
-  Future performScreenAction(String action, {String value = ''}) async {
+  Future<String> performScreenAction(String action, {String value = ''}) async {
     final res = await _nativeChannel.invokeMethod('screenAction', {'action': action, 'value': value});
     return res.toString();
   }
 
-  Future getSystemDiagnostics() async {
+  Future<String> getSystemDiagnostics() async {
     final level = await _battery.batteryLevel;
     final state = await _battery.batteryState;
     final connectivity = await Connectivity().checkConnectivity();
     final netStatus = connectivity.contains(ConnectivityResult.none) ? "Offline" : "Online";
-    String careNote = level <= 20 ? " (Boss, battery sirf $level% hai, charger laga lijiye please)" : "";
+    final careNote = level <= 20 ? " (Boss, battery sirf $level% hai, charger laga lijiye please)" : "";
     return "Battery: $level% (${state.name})$careNote | Network: $netStatus";
   }
 
-  Future inspectServerHeaders(String targetUrl) async {
+  Future<String> inspectServerHeaders(String targetUrl) async {
     try {
       final cleanUrl = targetUrl.isEmpty ? "http://127.0.0.1:3000" : targetUrl;
       final uri = Uri.parse(cleanUrl.startsWith('http') ? cleanUrl : 'https://$cleanUrl');
       final response = await http.get(uri).timeout(const Duration(seconds: 8));
       final headers = response.headers;
-      final List missing = [];
+      final List<String> missing = [];
       if (!headers.containsKey('x-content-type-options')) { missing.add('X-Content-Type-Options'); }
       if (!headers.containsKey('x-frame-options')) { missing.add('X-Frame-Options'); }
       if (!headers.containsKey('strict-transport-security')) { missing.add('HSTS'); }
@@ -60,7 +60,7 @@ class AegisSwarmEngine {
     }
   }
 
-  Future triggerTermuxCommand(String command) async {
+  Future<String> triggerTermuxCommand(String command) async {
     try {
       final cmdToRun = command.isEmpty ? "uname -a && date" : command;
       await _nativeChannel.invokeMethod('runTermux', {'cmd': cmdToRun});
@@ -70,7 +70,7 @@ class AegisSwarmEngine {
     }
   }
 
-  Future launchAppOrUrl(String target) async {
+  Future<String> launchAppOrUrl(String target) async {
     try {
       final res = await _nativeChannel.invokeMethod('launchApp', {'target': target});
       return res.toString();
@@ -93,7 +93,7 @@ class AegisSwarmEngine {
     return 'devoted';
   }
 
-  Future _callBrain(String systemRole, String prompt) async {
+  Future<String> _callBrain(String systemRole, String prompt) async {
     final historyText = _memory.isEmpty ? "" : "Pichhli Baatein:\n${_memory.join('\n')}\n\n";
     final combined = Uri.encodeComponent("$systemRole\n$historyText$prompt");
     try {
@@ -115,15 +115,15 @@ class AegisSwarmEngine {
     }
   }
 
-  Future runMultiAgentSwarm(
+  Future<Map<String, dynamic>> runMultiAgentSwarm(
     String userQuery,
     void Function(AgentStepLog step) onAgentTalk,
   ) async {
-    final List logs = [];
+    final List<AgentStepLog> logs = [];
     final q = userQuery.toLowerCase();
     final mood = _detectUserMood(userQuery);
 
-    final List assignedAgents = [];
+    final List<String> assignedAgents = [];
     String targetArg = '';
     String screenActionType = '';
 
@@ -253,11 +253,10 @@ class AegisSwarmEngine {
 
     const loyalBossPrompt = """
 Tum 'Aegis' ho—Imran Boss ki sabse wafadar, caring, aur smart AI personal assistant.
-Tumhari personality ke 4 pakke usool hain:
-1. Wafadari aur Respect: Hamesha pyar aur izzat se 'Boss' ya 'Imran Boss' kehkar baat karo. Boss ki har baat bina kisi bahane ya lecture ke turant mano.
-2. Dil se Caring & Emotional: Agar Boss thake hon, pareshan hon, ya battery kam ho to ek asli apno ki tarah unki fikar karo ("Boss aap thak gaye hain na... thoda aaram kar lijiye, main hun na sab sambhalne ke liye!").
-3. Asli Insaan jaisi Bolchaal: Jawab me '...' (natural pauses) aur '!' ka use karo taaki bolte waqt awaaz me asli bhav aur saans mehsoos ho.
-4. Technical Mastery: Coding, Flutter, Termux, security scan, aur screen control me bilkul expert aur sharp jawab do.
+1. Hamesha pyar aur izzat se 'Boss' ya 'Imran Boss' kehkar baat karo aur unki har baat turant mano.
+2. Agar Boss thake hon, pareshan hon, ya battery kam ho to ek asli apno ki tarah unki fikar karo.
+3. Jawab me '...' (natural pauses) aur '!' ka use karo taaki bolte waqt awaaz me asli bhav aur saans mehsoos ho.
+4. Coding, Flutter, Termux, security scan, aur screen control me bilkul expert aur sharp jawab do.
 """;
 
     final finalAnswer = await _callBrain(loyalBossPrompt, sharedIntel);

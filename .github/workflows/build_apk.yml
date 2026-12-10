@@ -23,10 +23,9 @@ jobs:
           rm -rf test
       - name: Configure Android 15 Manifest & Accessibility Service
         run: python3 patch_manifest.py
-      - name: Analyze & Build APK
+      - name: Build Release APK
         run: |
           flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings || true
           flutter build apk --release --split-per-abi
       - name: Upload APK
         uses: actions/upload-artifact@v4
