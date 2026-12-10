@@ -55,12 +55,26 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
   }
 
   Future<void> _listenVoice() async {
+    // FIX: Android 15 Audio Focus lock bachane ke liye pehle TTS rokein
+    await _tts.stop();
     if (_isListening) {
       await _speech.stop();
       setState(() => _isListening = false);
       return;
     }
-    if (await _speech.initialize()) {
+    final status = await Permission.microphone.request();
+    if (!status.isGranted) return;
+
+    final available = await _speech.initialize(
+      onError: (_) => setState(() => _isListening = false),
+      onStatus: (s) {
+        if (s == 'done' || s == 'notListening') {
+          if (mounted) setState(() => _isListening = false);
+        }
+      },
+    );
+
+    if (available) {
       setState(() => _isListening = true);
       await _speech.listen(
         listenOptions: SpeechListenOptions(localeId: "hi_IN"),
@@ -79,6 +93,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
     final query = (voiceText ?? _inputCtrl.text).trim();
     if (query.isEmpty || _isBusy) return;
     _inputCtrl.clear();
+    await _tts.stop();
 
     setState(() {
       _feed.add({'type': 'user', 'text': query});
@@ -86,6 +101,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
     });
 
     final result = await _swarm.runMultiAgentSwarm(query, (AgentStepLog step) {
+      if (!mounted) return;
       setState(() {
         _feed.add({
           'type': 'agent_talk',
@@ -97,12 +113,21 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
     });
 
     final finalReply = result['finalAnswer'] as String;
+    if (!mounted) return;
     setState(() {
       _isBusy = false;
       _feed.add({'type': 'final', 'text': finalReply});
     });
 
     if (_voiceEnabled) await _tts.speak(finalReply);
+  }
+
+  @override
+  void dispose() {
+    _speech.stop();
+    _tts.stop();
+    _inputCtrl.dispose();
+    super.dispose();
   }
 
   @override
@@ -120,7 +145,10 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> {
         actions: [
           IconButton(
             icon: Icon(_voiceEnabled ? Icons.volume_up : Icons.volume_off, color: const Color(0xFF00F0FF)),
-            onPressed: () => setState(() => _voiceEnabled = !_voiceEnabled),
+            onPressed: () {
+              if (_voiceEnabled) _tts.stop();
+              setState(() => _voiceEnabled = !_voiceEnabled);
+            },
           ),
         ],
       ),
