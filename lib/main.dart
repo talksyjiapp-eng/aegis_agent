@@ -265,7 +265,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
       setState(() => _isListening = true);
       await _swarm.setOrbState('LISTENING');
       await _speech.listen(
-        listenOptions: SpeechListenOptions(localeId: "hi_IN"),
+        localeId: "hi_IN",
         onResult: (res) {
           setState(() => _inputCtrl.text = res.recognizedWords);
           if (res.finalResult) {

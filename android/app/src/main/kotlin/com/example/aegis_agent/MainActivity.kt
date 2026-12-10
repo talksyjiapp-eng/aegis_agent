@@ -10,7 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.core.app.NotificationCompat
+import android.app.Notification
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -182,7 +182,7 @@ class MainActivity: FlutterActivity() {
     }
 
     private fun showPersistentNotification(title: String, body: String) {
-        val notif = NotificationCompat.Builder(this, NOTIF_CHANNEL)
+        val notif = Notification.Builder(this, NOTIF_CHANNEL)
             .setContentTitle(title)
             .setContentText(body)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
