@@ -14,6 +14,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
+import kotlin.math.abs
 
 class AegisAccessibilityService : AccessibilityService() {
 
@@ -82,7 +83,7 @@ class AegisAccessibilityService : AccessibilityService() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    val moved = Math.abs(event.rawX - initialTouchX) + Math.abs(event.rawY - initialTouchY)
+                    val moved = abs(event.rawX - initialTouchX) + abs(event.rawY - initialTouchY)
                     if (moved < 15) {
                         captureCurrentScreen()
                         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
