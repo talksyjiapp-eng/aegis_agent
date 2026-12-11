@@ -181,19 +181,22 @@ class AegisSwarmEngine {
 
   Future<String> _callBrain(String systemRole, String prompt) async {
     final historyText = _memory.isEmpty ? "" : "Recent Memory:\n${_memory.join('\n')}\n\n";
-    final combined = Uri.encodeComponent("$systemRole\n$historyText$prompt");
     try {
-      final res = await http.get(
-        Uri.parse('https://text.pollinations.ai/$combined?model=openai&seed=999'),
+      final res = await http.post(
+        Uri.parse('https://text.pollinations.ai/openai'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'model': 'openai',
+          'messages': [
+            {'role': 'system', 'content': systemRole},
+            {'role': 'user', 'content': "$historyText$prompt"}
+          ]
+        }),
       ).timeout(const Duration(seconds: 25));
       if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
-        return res.body.trim();
-      }
-      final fallback = await http.get(
-        Uri.parse('https://text.pollinations.ai/$combined?model=mistral'),
-      ).timeout(const Duration(seconds: 20));
-      if (fallback.statusCode == 200 && fallback.body.trim().isNotEmpty) {
-        return fallback.body.trim();
+        final decoded = jsonDecode(res.body);
+        final msg = decoded['choices']?[0]?['message']?['content']?.toString();
+        if (msg != null && msg.trim().isNotEmpty) return msg.trim();
       }
     } catch (_) {}
 

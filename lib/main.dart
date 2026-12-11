@@ -223,7 +223,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
       await _tts.stop();
       if (mounted) {
         setState(() {
-          _inCall = false;
+  bool _inCall = false;
           _isListening = false;
           _isSpeaking = false;
   int _callSeconds = 0;
@@ -237,7 +237,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
     if (!micStatus.isGranted) return;
 
     setState(() {
-      _inCall = true;
+  bool _inCall = false;
       _voiceEnabled = true;
   int _callSeconds = 0;
     });
@@ -280,14 +280,11 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
       await _swarm.setOrbState('LISTENING', agent: 'CALL: SUN RAHI');
       await _speech.listen(
         localeId: "hi_IN",
-        listenFor: const Duration(seconds: 60),
-        pauseFor: const Duration(seconds: 3),
-        partialResults: true,
         onResult: (res) async {
           final words = res.recognizedWords.trim();
           if (words.isEmpty) return;
 
-          if (_isSpeaking) {
+          if (_isSpeaking && words.split(' ').length >= 2) {
             await _tts.stop();
             if (mounted) setState(() { _isSpeaking = false; });
           }
