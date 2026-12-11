@@ -556,6 +556,16 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
         backgroundColor: const Color(0xFF0B1120),
         title: Text(_currentChatTitle, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF00F0FF))),
         actions: [
+          if (_isBusy)
+            IconButton(
+              tooltip: "Stop Autonomous Loop",
+              icon: const Icon(Icons.stop_circle, color: Colors.redAccent),
+              onPressed: () async {
+                await _swarm.triggerTermuxCommand("echo STOP");
+                await _swarm.setGoalOrbState(false);
+                if (mounted) setState(() { _isBusy = false; });
+              },
+            ),
           IconButton(
             tooltip: "New Target Chat",
             icon: const Icon(Icons.add_comment_outlined, color: Color(0xFF00F0FF)),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -18,10 +19,10 @@ class AegisSwarmEngine {
   final List<String> _memory = [];
 
   final List<String> _trainedRules = [
-    "Rule 1 (10-Agent War-Room): Strategist, ScreenPilot, ShizukuKernel, CodeSurgeon, VulnAuditor, SecretGuard, TrafficInspector, DeepResearcher, RedTeamCritic, aur Supervisor ek Shared Board par kaam karenge.",
-    "Rule 2 (Coordinate & Shizuku Fallback): Screen par har button ke saath @(x,y) coordinates aate hain. Click fail ho to tap_xy use karo, aur typing fail ho to shizuku_input chalao.",
-    "Rule 3 (Self-Healing Repo): Code aur secret check ke liye code_audit aur gitleaks_audit chalao, aur fix ke baad auto_git_push use karo.",
-    "Rule 4 (Security & Research): Web research ke liye web_research, network/SSL ke liye http_recon, ssl_tls_check, nmap_local, aur nuclei_scan chalao."
+    "Rule 1 (Perpetual Infinite Autonomy): Target milne ke baad kabhi rukna nahi hai. Jab tak Boss Orb dabakar STOP na karein, lagatar screen padho, parallel tools chalao, aur agla decision lete raho.",
+    "Rule 2 (Parallel Multi-Tool Execution): Ek hi cycle me jitne bhi tools ki zaroorat ho (screen actions + Termux arsenal tools) unhe ek saath parallel array me chalao.",
+    "Rule 3 (Coordinate & Shizuku Kernel): Screen par @(x,y) coordinates aur UI text padh kar click/tap_xy/type_enter karo; agar typing block ho to shizuku_input chalao.",
+    "Rule 4 (Self-Healing & Cyber Intel): Repo aur network ke liye code_audit, gitleaks_audit, http_recon, ssl_tls_check, nuclei_scan, nmap_local, aur web_research ek saath use karo."
   ];
 
   void addCustomRule(String newRule) {
@@ -58,7 +59,7 @@ class AegisSwarmEngine {
             : skin == 'SHIZUKU'
                 ? 'SHIZUKU'
                 : 'WORKING';
-    await setOrbState(st, agent: skin);
+    await setOrbState(st, agent: "AUTO: $skin");
   }
 
   Future<bool> isStopRequested() async {
@@ -110,7 +111,7 @@ class AegisSwarmEngine {
       return "Arsenal Hub HTTP ${res.statusCode}";
     } catch (_) {
       await triggerTermuxCommand("nohup python3 ~/aegis_arsenal_hub.py >/dev/null 2>&1 &");
-      return "Termux 10-Agent Arsenal Hub start kar diya hai, agle turn me result aayega.";
+      return "Termux Arsenal Hub auto-started, अगले cycle me result read hoga.";
     }
   }
 
@@ -132,8 +133,8 @@ class AegisSwarmEngine {
       final dataUrl = "data:$ext;base64,$base64Img";
 
       final promptText = userQuestion.isEmpty
-          ? "Imran Boss ne ye photo ya screenshot bheja hai. Detail me dekho ki isme kya hai, koi error ho to fix batao, aur pyaar se Hinglish me samjhao. Jawab me star ya hash symbols mat lagana."
-          : "Imran Boss ne ye image bhej kar pucha hai: '$userQuestion'. Image ko dhyan se dekh kar Hinglish me sahi jawab do. Jawab me star ya hash symbols mat lagana.";
+          ? "Imran Boss ne ye photo ya screenshot bheja hai. Detail me dekho ki isme kya hai, koi error ho to fix batao, aur pyaar se Hinglish me samjhao."
+          : "Imran Boss ne ye image bhej kar pucha hai: '$userQuestion'. Image ko dhyan se dekh kar Hinglish me sahi jawab do.";
 
       final res = await http.post(
         Uri.parse('https://text.pollinations.ai/openai'),
@@ -173,7 +174,7 @@ class AegisSwarmEngine {
     final combined = Uri.encodeComponent("$systemRole\n$historyText$prompt");
     try {
       final res = await http.get(
-        Uri.parse('https://text.pollinations.ai/$combined?model=openai&seed=909'),
+        Uri.parse('https://text.pollinations.ai/$combined?model=openai&seed=999'),
       ).timeout(const Duration(seconds: 25));
       if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
         return res.body.trim();
@@ -205,6 +206,28 @@ class AegisSwarmEngine {
     return "";
   }
 
+  Future<String> _executeSingleTool(String action, String value) async {
+    const arsenalTools = [
+      "arsenal_health", "shizuku_input", "shizuku_tap", "shizuku_shell", "screencap_ocr",
+      "gitleaks_audit", "code_audit", "auto_git_push",
+      "http_recon", "ssl_tls_check", "nuclei_scan", "nmap_local",
+      "web_research", "memory_history"
+    ];
+    if (action == "open_app") {
+      return await launchAppOrUrl(value);
+    } else if (["click", "type_enter", "type", "tap_xy", "scroll_down", "scroll_up", "back", "home"].contains(action)) {
+      return await performScreenAction(action, value: value);
+    } else if (action == "termux") {
+      return await triggerTermuxCommand(value);
+    } else if (action == "recon") {
+      return await getSystemDiagnostics();
+    } else if (arsenalTools.contains(action)) {
+      return await callTermuxArsenalHub(action, value);
+    }
+    return "No-op ($action)";
+  }
+
+  // INFINITE PERPETUAL AUTONOMOUS ENGINE: Never stops until Boss taps STOP on Orb
   Future<Map<String, dynamic>> runMultiAgentSwarm(
     String userQuery,
     void Function(AgentStepLog step) onAgentTalk,
@@ -230,72 +253,72 @@ class AegisSwarmEngine {
 
     if (q.startsWith('rule') || q.contains('seekho') || q.contains('sikho') || q.contains('train:')) {
       addCustomRule(userQuery);
-      final reply = "Ji Boss! Ye naya rule Shared Board par sabhi 10 agents ko sikha diya hai... ab sab milkar isi par kaam karenge!";
+      final reply = "Ji Boss! Ye naya rule Shared Board par sabhi 10 agents ko sikha diya hai... ab sab milkar isi par lagatar kaam karenge!";
       _saveMemory(userQuery, reply);
       return {'logs': logs, 'finalAnswer': reply, 'mood': 'happy'};
     }
 
-    final needsScreen = q.contains('screen') || q.contains('dekho') || q.contains('open') || q.contains('khol') ||
-        q.contains('type') || q.contains('likho') || q.contains('comment') || q.contains('edit') ||
-        q.contains('click') || q.contains('insta') || q.contains('whatsapp') || q.contains('youtube');
-
-    if (needsScreen && !(await isAccessibilityActive())) {
-      const offMsg = "Boss, pehle upar Enable Orb dabakar Accessibility me mujhe ON kar dijiye... taaki hamari 10-agent team live screen dekh kar aapka target poora kar sake!";
-      return {'logs': logs, 'finalAnswer': offMsg, 'mood': 'caring'};
-    }
-
     await setGoalOrbState(true, skin: activeSkin);
     final List<String> sharedBlackboard = [];
-    String finalSummary = "";
-
-    const arsenalTools = [
-      "arsenal_health", "shizuku_input", "shizuku_tap", "shizuku_shell", "screencap_ocr",
-      "gitleaks_audit", "code_audit", "auto_git_push",
-      "http_recon", "ssl_tls_check", "nuclei_scan", "nmap_local",
-      "web_research", "memory_history"
-    ];
+    int cycle = 0;
 
     try {
       final initLog = AgentStepLog(
-        fromAgent: "Lead ($activeSkin)",
-        toAgent: "10-Agent Swarm",
-        message: "Active Skin [$activeSkin] ke saath target Shared Board par lock! Poori team milkar jaanch aur action karegi.",
+        fromAgent: "Perpetual Kernel ($activeSkin)",
+        toAgent: "All 10 Agents + Parallel Tools",
+        message: "Continuous Autonomous Mode ON! Jab tak Boss Orb dabakar STOP nahi karte, saare tools ek saath chalenge aur team lagatar sochti aur kaam karti rahegi.",
       );
       logs.add(initLog);
       onAgentTalk(initLog);
 
-      for (int turn = 1; turn <= 10; turn++) {
+      while (true) {
+        cycle++;
         if (await isStopRequested()) {
-          sharedBlackboard.add("Boss ne Orb dabakar War-Room roka.");
+          sharedBlackboard.add("Cycle $cycle: Boss ne Orb dabakar Autonomous Loop STOP kiya.");
+          final stopLog = AgentStepLog(
+            fromAgent: "Supervisor",
+            toAgent: "Boss",
+            message: "Boss ke STOP dabane par autonomous loop surakshit roop se roka gaya.",
+          );
+          logs.add(stopLog);
+          onAgentTalk(stopLog);
           break;
         }
 
-        final liveScreen = await readCurrentScreen();
+        // Read screen & system state simultaneously at start of every cycle
+        final parallelSense = await Future.wait([
+          readCurrentScreen(),
+          getSystemDiagnostics(),
+        ]);
+        final liveScreen = parallelSense[0];
+        final sysDiag = parallelSense[1];
+
         final rulesText = _trainedRules.join("\n");
-        final boardState = sharedBlackboard.isEmpty ? "Board abhi khali hai." : sharedBlackboard.join("\n");
+        final recentBoard = sharedBlackboard.length > 18
+            ? sharedBlackboard.sublist(sharedBlackboard.length - 18).join("\n")
+            : (sharedBlackboard.isEmpty ? "Board abhi shuru hua hai." : sharedBlackboard.join("\n"));
 
-        final warRoomPrompt =
-            "Tum 'Aegis 10-Agent War-Room' ho. Boss ne abhi [$activeSkin] mode chuna hai.\n"
+        final perpetualPrompt =
+            "Tum 'Aegis Infinite Autonomous OS' ho (Mode: $activeSkin). Ye ek chat bot nahi, balki 24/7 continuous autonomous system hai jo KABHI BAND NAHI HOTA jab tak Boss Orb se STOP na karein.\n"
             "10 Agents: Strategist, ScreenPilot, ShizukuKernel, CodeSurgeon, VulnAuditor, SecretGuard, TrafficInspector, DeepResearcher, RedTeamCritic, Supervisor.\n"
-            "Boss ka Target: $userQuery\n"
-            "Team Rules:\n$rulesText\n"
-            "Shared Blackboard:\n$boardState\n"
-            "Live Phone Screen (with @(x,y) coordinates):\n$liveScreen\n\n"
-            "Sabhi agents milkar pichhle result ki jaanch karo, faisla lo ki ab kiski zaroorat hai, aur SIRF EK agla action do. Raw JSON return karo:\n"
+            "Boss ka Continuous Target: $userQuery\n"
+            "System Telemetry: $sysDiag\n"
+            "Rules:\n$rulesText\n"
+            "Shared Blackboard (Recent Cycles):\n$recentBoard\n"
+            "Live Phone Screen:\n$liveScreen\n\n"
+            "INSTRUCTIONS: Screen aur Blackboard padho, khud agla decision lo, aur EK SAATH (parallel) chalane ke liye tools ki list do. Kabhi chat khatam mat karo—hamesha agle step par kaam karte raho! Raw JSON return karo:\n"
             "{\"active_agent\": \"Strategist|ScreenPilot|ShizukuKernel|CodeSurgeon|VulnAuditor|SecretGuard|TrafficInspector|DeepResearcher|RedTeamCritic|Supervisor\", "
-            "\"audit_decision\": \"pichhle result ki jaanch aur agla faisla (1 line)\", "
-            "\"status\": \"CONTINUE\" ya \"DONE\", "
-            "\"thought\": \"Boss ko bolne wali chhoti baat\", "
-            "\"action\": \"open_app|click|type_enter|type|tap_xy|scroll_down|scroll_up|back|home|termux|recon|arsenal_health|shizuku_input|shizuku_tap|shizuku_shell|screencap_ocr|gitleaks_audit|code_audit|auto_git_push|http_recon|ssl_tls_check|nuclei_scan|nmap_local|web_research|memory_history|none\", "
-            "\"value\": \"target value\"}";
+            "\"thinking_decision\": \"is cycle ka deep analysis aur decision (1-2 lines)\", "
+            "\"voice_update\": \"agar koi important progress hui ho to chhota status, warna empty string\", "
+            "\"parallel_tools\": ["
+            "{\"tool\": \"open_app|click|type_enter|type|tap_xy|scroll_down|scroll_up|back|home|termux|recon|arsenal_health|shizuku_input|shizuku_tap|shizuku_shell|screencap_ocr|gitleaks_audit|code_audit|auto_git_push|http_recon|ssl_tls_check|nuclei_scan|nmap_local|web_research|memory_history\", \"value\": \"target value\"}"
+            "]}";
 
-        final rawDecision = await _callBrain(warRoomPrompt, "Turn $turn: Sabhi 10 agents milkar board dekhein aur agla faisla lein.");
+        final rawDecision = await _callBrain(perpetualPrompt, "Cycle $cycle: Continuous screen + board padho, socho, aur saare zaroori tools ek saath chalao.");
         String activeAgent = "Supervisor";
-        String auditDecision = "";
-        String status = "DONE";
-        String thought = "";
-        String action = "none";
-        String value = "";
+        String thinkingDecision = "";
+        String voiceUpdate = "";
+        List<Map<String, String>> toolsToRun = [];
 
         final sIdx = rawDecision.indexOf('{');
         final eIdx = rawDecision.lastIndexOf('}');
@@ -303,85 +326,84 @@ class AegisSwarmEngine {
           try {
             final parsed = jsonDecode(rawDecision.substring(sIdx, eIdx + 1));
             activeAgent = parsed['active_agent']?.toString() ?? "Supervisor";
-            auditDecision = parsed['audit_decision']?.toString() ?? "";
-            status = parsed['status']?.toString().toUpperCase() ?? "DONE";
-            thought = parsed['thought']?.toString() ?? "";
-            action = parsed['action']?.toString() ?? "none";
-            value = parsed['value']?.toString() ?? "";
+            thinkingDecision = parsed['thinking_decision']?.toString() ?? "";
+            voiceUpdate = parsed['voice_update']?.toString() ?? "";
+            final pList = parsed['parallel_tools'];
+            if (pList is List) {
+              for (final item in pList) {
+                if (item is Map) {
+                  final tName = item['tool']?.toString() ?? "";
+                  final tVal = item['value']?.toString() ?? "";
+                  if (tName.isNotEmpty && tName != "none") {
+                    toolsToRun.add({'tool': tName, 'value': tVal});
+                  }
+                }
+              }
+            }
           } catch (_) {}
         }
 
-        await setOrbState('WORKING', agent: activeAgent);
+        await setOrbState('WORKING', agent: "C$cycle: $activeAgent");
 
-        if (auditDecision.isNotEmpty) {
-          final auditLog = AgentStepLog(
-            fromAgent: "Team Jaanch -> $activeAgent",
-            toAgent: "Shared Board",
-            message: auditDecision,
+        if (thinkingDecision.isNotEmpty) {
+          final thinkLog = AgentStepLog(
+            fromAgent: "Cycle $cycle [$activeAgent]",
+            toAgent: "Continuous Mind",
+            message: thinkingDecision,
           );
-          logs.add(auditLog);
-          onAgentTalk(auditLog);
+          logs.add(thinkLog);
+          onAgentTalk(thinkLog);
         }
 
-        if (thought.isNotEmpty && onLiveSpeak != null && status == "CONTINUE") {
-          await onLiveSpeak(thought);
+        if (voiceUpdate.isNotEmpty && onLiveSpeak != null) {
+          await onLiveSpeak(voiceUpdate);
         }
 
-        if (status == "DONE" || action == "none") {
-          finalSummary = thought;
-          break;
+        if (toolsToRun.isEmpty) {
+          // Even if no external action needed right now, keep watching & auditing screen/environment
+          toolsToRun.add({'tool': 'recon', 'value': ''});
         }
 
-        String execResult = "";
-        if (action == "open_app") {
-          execResult = await launchAppOrUrl(value);
-        } else if (action == "click" || action == "type_enter" || action == "type" || action == "tap_xy" || action == "scroll_down" || action == "scroll_up" || action == "back" || action == "home") {
-          execResult = await performScreenAction(action, value: value);
-        } else if (action == "termux") {
-          execResult = await triggerTermuxCommand(value);
-        } else if (action == "recon") {
-          execResult = await getSystemDiagnostics();
-        } else if (arsenalTools.contains(action)) {
-          execResult = await callTermuxArsenalHub(action, value);
-        }
+        // Execute ALL chosen tools simultaneously in parallel!
+        final futures = toolsToRun.map((t) async {
+          final tName = t['tool']!;
+          final tVal = t['value']!;
+          final res = await _executeSingleTool(tName, tVal);
+          return "$tName($tVal) => $res";
+        }).toList();
 
-        sharedBlackboard.add("Turn $turn [$activeAgent -> $action($value)]: Decision=($auditDecision) | Result=($execResult)");
+        final batchResults = await Future.wait(futures);
+        final combinedOutput = batchResults.join(" || ");
+
+        sharedBlackboard.add("Cycle $cycle [$activeAgent]: Thought=($thinkingDecision) | ParallelResults=($combinedOutput)");
 
         final execLog = AgentStepLog(
-          fromAgent: "$activeAgent ($action)",
-          toAgent: "Board Update",
-          message: execResult,
+          fromAgent: "Parallel Swarm (${toolsToRun.length} tools)",
+          toAgent: "Shared Board",
+          message: combinedOutput,
         );
         logs.add(execLog);
         onAgentTalk(execLog);
 
-        await Future.delayed(const Duration(milliseconds: 2000));
+        // Brief breathing delay before next autonomous cycle
+        await Future.delayed(const Duration(milliseconds: 2200));
       }
     } finally {
       await setGoalOrbState(false);
     }
 
-    if (finalSummary.isEmpty) {
-      const loyalReplyPrompt =
-          "Tum Aegis 10-Agent War-Room ki Supervisor ho. Imran Boss ko batao ki kaise saari 10 specialist agents ki team ne milkar results ki jaanch ki aur target poora kiya. "
-          "Jawab me star, hash, ya special symbols mat likhna.";
-      finalSummary = await _callBrain(loyalReplyPrompt, "Target: $userQuery\nBlackboard Log:\n${sharedBlackboard.join('\n')}");
-      if (finalSummary.isEmpty) {
-        finalSummary = "Ji Boss! Hamari poori 10-Agent team ne milkar har result ki jaanch ki aur aapka target poora kar diya hai... bataiye ab aage kya hukm hai?";
-      }
-    }
-
-    _saveMemory(userQuery, finalSummary);
+    final stoppedSummary = "Boss, aapke STOP dabane tak Aegis ne lagatar $cycle autonomous cycles chalaye aur saare tools ke saath target par kaam kiya.";
+    _saveMemory(userQuery, stoppedSummary);
     return {
       'logs': logs,
-      'finalAnswer': finalSummary,
-      'mood': 'happy',
+      'finalAnswer': stoppedSummary,
+      'mood': 'devoted',
     };
   }
 
   void _saveMemory(String userMsg, String aiMsg) {
     _memory.add("Boss: $userMsg");
     _memory.add("Aegis: $aiMsg");
-    if (_memory.length > 12) { _memory.removeRange(0, 2); }
+    if (_memory.length > 14) { _memory.removeRange(0, 2); }
   }
 }
