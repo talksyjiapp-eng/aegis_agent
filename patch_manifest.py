@@ -1,17 +1,28 @@
 import os
+import re
 
-p = "android/app/src/main/AndroidManifest.xml"
-txt = open(p).read()
+# A. Patch AndroidManifest.xml for Android 15 permissions, cleartext localhost, and package queries
+manifest_path = "android/app/src/main/AndroidManifest.xml"
+if os.path.exists(manifest_path):
+    m = open(manifest_path, encoding="utf-8").read()
+    perms = [
+        '<uses-permission android:name="android.permission.INTERNET"/>',
+        '<uses-permission android:name="android.permission.RECORD_AUDIO"/>',
+        '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>',
+        '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
+        '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+        '<uses-permission android:name="com.termux.permission.RUN_COMMAND"/>',
+        '<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>',
+    ]
+    for p in perms:
+        if p not in m:
+            m = m.replace("<application", f"    {p}\n    <application", 1)
 
-perms = """    <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
-    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
-"""
+    if 'usesCleartextTraffic' not in m:
+        m = m.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
 
-srv = """        <service
+    service_xml = """
+        <service
             android:name=".AegisAccessibilityService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true">
@@ -20,34 +31,34 @@ srv = """        <service
             </intent-filter>
             <meta-data
                 android:name="android.accessibilityservice"
-                android:resource="@xml/aegis_accessibility_config" />
+                android:resource="@xml/accessibility_service_config" />
         </service>
-"""
+    """
+    if "AegisAccessibilityService" not in m:
+        m = m.replace("</application>", f"{service_xml}\n    </application>")
 
-if "android.permission.QUERY_ALL_PACKAGES" not in txt:
-    txt = txt.replace("<application", perms + '<application android:usesCleartextTraffic="true"', 1)
-if "AegisAccessibilityService" not in txt:
-    txt = txt.replace("</application>", srv + "    </application>", 1)
+    open(manifest_path, "w", encoding="utf-8").write(m)
 
-open(p, "w").write(txt)
-
-for gpath in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
-    if os.path.exists(gpath):
-        gtxt = open(gpath).read()
-        gtxt = gtxt.replace("minSdk = flutter.minSdkVersion", "minSdk = 24")
-        gtxt = gtxt.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 24")
-        open(gpath, "w").write(gtxt)
-
-print("MANIFEST_AND_GRADLE_100_CLEAN")
-
-
-# Disable release lintVital checks that crash on third-party plugins (e.g. image_picker_android)
-for gf in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
-    if os.path.exists(gf):
-        gtxt = open(gf).read()
-        if "checkReleaseBuilds" not in gtxt:
-            if gf.endswith(".kts"):
-                gtxt += "\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n"
+# B. Disable lintVitalAnalyzeRelease across ALL subprojects (fixes :image_picker_android crash)
+for root_gradle in ["android/build.gradle.kts", "android/build.gradle"]:
+    if os.path.exists(root_gradle):
+        rg = open(root_gradle, encoding="utf-8").read()
+        if "lintVitalAnalyzeRelease" not in rg:
+            if root_gradle.endswith(".kts"):
+                rg += '\nsubprojects {\n    tasks.matching { it.name.contains("lintVital") }.configureEach {\n        enabled = false\n    }\n}\n'
             else:
-                gtxt += "\nandroid {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n"
-            open(gf, "w").write(gtxt)
+                rg += '\nsubprojects {\n    tasks.matching { it.name.contains("lintVital") }.configureEach {\n        enabled = false\n    }\n}\n'
+            open(root_gradle, "w", encoding="utf-8").write(rg)
+
+# C. Ensure app/build.gradle also disables release lint abort
+for app_gradle in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
+    if os.path.exists(app_gradle):
+        ag = open(app_gradle, encoding="utf-8").read()
+        if "checkReleaseBuilds" not in ag:
+            if app_gradle.endswith(".kts"):
+                ag += '\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n'
+            else:
+                ag += '\nandroid {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n'
+            open(app_gradle, "w", encoding="utf-8").write(ag)
+
+print("MANIFEST_AND_ALL_SUBPROJECT_LINT_PATCHED")

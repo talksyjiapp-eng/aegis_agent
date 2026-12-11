@@ -181,6 +181,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
       final voices = await _tts.getVoices;
       if (voices is List) {
         for (final v in voices) {
+          if (v is! Map) continue;
           final name = v.toString().toLowerCase();
           if (name.contains('hi-in') && (name.contains('network') || name.contains('wavenet') || name.contains('neural'))) {
             await _tts.setVoice({"name": v["name"].toString(), "locale": v["locale"].toString()});
