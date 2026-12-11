@@ -36,7 +36,7 @@ class AegisAccessibilityService : AccessibilityService() {
     }
 
     private var windowManager: WindowManager? = null
-    private var orbRoot: LinearLayout? null
+    private var orbRoot: LinearLayout? = null
     private var faceCircle: LinearLayout? = null
     private var leftEye: View? = null
     private var rightEye: View? = null
@@ -139,7 +139,7 @@ class AegisAccessibilityService : AccessibilityService() {
     private fun showFloatingCornerFace() {
         if (orbRoot != null) return
         try {
-            windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+            windowManager = getSystemService(WINDOW_SERVICE) as? WindowManager
 
             val container = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -352,20 +352,20 @@ class AegisAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (targetNode == null) return false
+        val activeInput = targetNode ?: return false
 
-        targetNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        targetNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        activeInput.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        activeInput.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
 
         val args = Bundle()
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, textToType)
-        var typed = targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        var typed = activeInput.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
 
         if (!typed) {
             try {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("aegis_input", textToType))
-                typed = targetNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("aegis_input", textToType))
+                typed = activeInput.performAction(AccessibilityNodeInfo.ACTION_PASTE)
             } catch (_: Exception) {}
         }
 

@@ -40,7 +40,7 @@ jobs:
           CODE=$?
           cat build.log
           if [ $CODE -ne 0 ]; then
-            ERR=$(grep -E "Error:|FAILURE:|e: file|Execution failed|Exception" build.log | head -n 6 | tr '\n' ' ')
+            ERR=$(grep -E "e: file|Error:|FAILURE:" build.log | sed 's|file:///home/runner/work/aegis_agent/aegis_agent/||g' | head -n 6 | tr '\n' ' ')
             echo "::error::$ERR"
             exit $CODE
           fi
