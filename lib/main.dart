@@ -20,6 +20,7 @@ class AegisSwarmApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final timerStr = _formatCallTimer(_callSeconds);
     return MaterialApp(
       title: 'Aegis 10-Agent Swarm OS',
       debugShowCheckedModeBanner: false,
@@ -623,6 +624,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
 
   @override
   Widget build(BuildContext context) {
+    final timerStr = _formatCallTimer(_callSeconds);
   int _callSeconds = 0;
     return Scaffold(
       drawer: Drawer(
