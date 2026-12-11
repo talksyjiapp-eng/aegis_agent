@@ -140,7 +140,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
       _sessions.insert(0, {
         'number': nextNum,
         'title': 'Target #$nextNum - Naya Kaam',
-        'messages': >[],
+        'messages': <Map<String, dynamic>>[],
       });
       _activeIdx = 0;
       _selectedImagePath = null;
