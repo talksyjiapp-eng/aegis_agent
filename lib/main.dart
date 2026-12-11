@@ -45,7 +45,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
   final FlutterTts _tts = FlutterTts();
   final ImagePicker _picker = ImagePicker();
 
-  List> _sessions = [];
+  List<Map<String, dynamic>> _sessions = [];
   int _activeIdx = 0;
 
   String _activeSkin = "WAR-ROOM";
