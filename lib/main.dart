@@ -226,7 +226,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
           _inCall = false;
           _isListening = false;
           _isSpeaking = false;
-          _callSeconds = 0;
+  int _callSeconds = 0;
         });
       }
       await _swarm.setOrbState('IDLE', agent: _activeSkin);
@@ -239,7 +239,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
     setState(() {
       _inCall = true;
       _voiceEnabled = true;
-      _callSeconds = 0;
+  int _callSeconds = 0;
     });
 
     _callDurationTimer?.cancel();
@@ -510,7 +510,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
 
   Widget _buildHolographicAvatar() {
     final coreColor = _getCoreColor();
-    final timerStr = _formatCallTimer(_callSeconds);
+  int _callSeconds = 0;
     final speakStatus = _isSpeaking ? 'BOL RAHI HUN (BOL KAR ROKEIN)' : 'MIC ON - SUN RAHI HUN...';
     final statusLabel = _inCall
         ? "LIVE CALL ($timerStr) - $speakStatus"
@@ -626,7 +626,7 @@ class _SwarmCommandCenterState extends State<SwarmCommandCenter> with TickerProv
 
   @override
   Widget build(BuildContext context) {
-    final timerStr = _formatCallTimer(_callSeconds);
+  int _callSeconds = 0;
     return Scaffold(
       drawer: Drawer(
         backgroundColor: const Color(0xFF0B1120),
