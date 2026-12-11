@@ -17,6 +17,16 @@ class AegisSwarmEngine {
   final Battery _battery = Battery();
   static const MethodChannel _nativeChannel = MethodChannel('com.aegis.agent/tools');
   final List<String> _memory = [];
+  bool _abortCurrentRun = false;
+  String _liveSteerInstruction = '';
+
+  void requestAbortRun() {
+    _abortCurrentRun = true;
+  }
+
+  void steerActiveRun(String newInstruction) {
+    _liveSteerInstruction = newInstruction;
+  }
 
   final List<String> _trainedRules = [
     "Rule 1 (Perpetual Infinite Autonomy): Target milne ke baad kabhi rukna nahi hai. Jab tak Boss Orb dabakar STOP na karein, lagatar screen padho, parallel tools chalao, aur agla decision lete raho.",
@@ -258,6 +268,8 @@ class AegisSwarmEngine {
       return {'logs': logs, 'finalAnswer': reply, 'mood': 'happy'};
     }
 
+    _abortCurrentRun = false;
+    _liveSteerInstruction = '';
     await setGoalOrbState(true, skin: activeSkin);
     final List<String> sharedBlackboard = [];
     int cycle = 0;
@@ -273,7 +285,7 @@ class AegisSwarmEngine {
 
       while (true) {
         cycle++;
-        if (await isStopRequested()) {
+        if (_abortCurrentRun || await isStopRequested()) {
           sharedBlackboard.add("Cycle $cycle: Boss ne Orb dabakar Autonomous Loop STOP kiya.");
           final stopLog = AgentStepLog(
             fromAgent: "Supervisor",
@@ -301,7 +313,7 @@ class AegisSwarmEngine {
         final perpetualPrompt =
             "Tum 'Aegis Infinite Autonomous OS' ho (Mode: $activeSkin). Ye ek chat bot nahi, balki 24/7 continuous autonomous system hai jo KABHI BAND NAHI HOTA jab tak Boss Orb se STOP na karein.\n"
             "10 Agents: Strategist, ScreenPilot, ShizukuKernel, CodeSurgeon, VulnAuditor, SecretGuard, TrafficInspector, DeepResearcher, RedTeamCritic, Supervisor.\n"
-            "Boss ka Continuous Target: $userQuery\n"
+            "Boss ka Continuous Target: $userQuery${_liveSteerInstruction.isNotEmpty ? " | LIVE CALL UPDATE FROM BOSS: $_liveSteerInstruction" : ""}\n"
             "System Telemetry: $sysDiag\n"
             "Rules:\n$rulesText\n"
             "Shared Blackboard (Recent Cycles):\n$recentBoard\n"
