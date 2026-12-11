@@ -39,3 +39,15 @@ for gpath in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
         open(gpath, "w").write(gtxt)
 
 print("MANIFEST_AND_GRADLE_100_CLEAN")
+
+
+# Disable release lintVital checks that crash on third-party plugins (e.g. image_picker_android)
+for gf in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
+    if os.path.exists(gf):
+        gtxt = open(gf).read()
+        if "checkReleaseBuilds" not in gtxt:
+            if gf.endswith(".kts"):
+                gtxt += "\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n"
+            else:
+                gtxt += "\nandroid {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n"
+            open(gf, "w").write(gtxt)

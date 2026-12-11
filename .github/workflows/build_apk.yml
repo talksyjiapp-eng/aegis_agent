@@ -36,6 +36,7 @@ jobs:
         run: |
           flutter pub get
           set +e
+          echo 'android.lint.checkReleaseBuilds=false' >> android/gradle.properties
           flutter build apk --release --split-per-abi > build.log 2>&1
           CODE=$?
           cat build.log
